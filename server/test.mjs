@@ -189,3 +189,105 @@ test('dữ liệu tài khoản hỏng bị từ chối', async t => {
   await send('/account/new', { user: 'na_01', proof: pass1, save: snake() });
   for (const token of [null, 'x', key(1)]) assert.ok((await send('/account/save', { user: 'na_01', token, save: snake() })).status >= 400);
 });
+
+// ------------------------------------------------------------------ tài khoản bằng email
+
+const na = 'na.01@example.com';
+function post(t) {
+  const w = world(), pass = clock(t), box = [];
+  w.env.MAIL = async mail => { box.push(mail); return true; };
+  const code = () => box.at(-1).subject.slice(0, 6), wrong = () => String((Number(code()) + 1) % 1e6).padStart(6, '0');
+  const ask = (user, what = 'new') => w.send('/account/code', { user, what });
+  const make = more => w.send('/account/new', { user: na, proof: pass1, save: snake(), code: code(), ...more });
+  const join = async () => { await ask(na); return (await make()).token; };
+  return { ...w, pass, box, code, wrong, ask, make, join, login: proof => w.send('/account/login', { user: na, proof }) };
+}
+
+test('đăng ký bằng email phải có mã đúng', async t => {
+  const { send, box, code, wrong, ask, make, login, env } = post(t);
+  assert.equal((await send('/account/new', { user: na, proof: pass1, save: snake() })).error, 'code');
+  assert.equal((await send('/account/new', { user: na, proof: pass1, save: snake(), code: '123456' })).error, 'code_old');
+  assert.equal((await ask(na)).status, 200);
+  assert.deepEqual(box[0].to, [na]);
+  assert.equal((await make({ code: wrong() })).error, 'code');
+  assert.equal((await make({ user: 'khac@example.com' })).error, 'code_old'); // mã của người khác
+  assert.equal(await env.DB.prepare('SELECT * FROM accounts').first(), null);
+  assert.ok((await make()).token);
+  assert.equal((await make()).error, 'code_old'); // mã chỉ dùng một lần
+  assert.equal((await login(pass1)).save.hours, 30);
+  assert.equal((await ask(na)).error, 'taken');
+});
+
+test('quên mật khẩu: lấy lại được bằng mã, máy đang đăng nhập bị đẩy ra', async t => {
+  const { send, pass, code, ask, join, login } = post(t), token = await join();
+  assert.equal((await ask('la@example.com', 'reset')).error, 'no_account');
+  pass(0.1); assert.equal((await ask(na, 'reset')).status, 200);
+  assert.equal((await send('/account/reset', { user: na, code: code(), proof: pass2 })).status, 200);
+  assert.equal((await send('/account/save', { user: na, token, save: snake() })).error, 'signed_out');
+  assert.equal((await login(pass1)).error, 'login');
+  assert.equal((await login(pass2)).save.hours, 30);
+  assert.equal((await send('/account/reset', { user: na, code: code(), proof: pass1 })).error, 'code_old');
+});
+
+test('mã sai nhiều lần, hết hạn, dùng nhầm việc', async t => {
+  const { send, pass, code, wrong, ask, join } = post(t), reset = c => send('/account/reset', { user: na, code: c, proof: pass2 });
+  await ask(na); assert.equal((await reset(code())).error, 'code_old'); // mã đăng ký không đặt lại được mật khẩu
+  pass(0.1); await join(); pass(0.1); await ask(na, 'reset');
+  const all = await Promise.all(Array.from({ length: 20 }, () => reset(wrong())));
+  assert.equal(all.filter(r => r.error === 'code').length, 5);
+  assert.equal((await reset(code())).error, 'code_old');
+  pass(0.1); await ask(na, 'reset'); pass(0.26);
+  assert.equal((await reset(code())).error, 'code_old');
+  for (const c of [null, 5, '', '12345', 'abcdef']) assert.equal((await reset(c)).error, 'code');
+});
+
+test('tài khoản bản 1.17.0 vẫn chạy, và chuyển sang email được', async t => {
+  const { send, ask, make } = post(t), old = (await send('/account/new', { user: 'na_01', proof: pass1, save: snake() })).token;
+  assert.equal((await send('/account/save', { user: 'na_01', token: old, save: snake() })).status, 200);
+  assert.equal((await ask('na_01', 'reset')).status, 400);
+  await ask(na); assert.ok((await make({ from: { user: 'na_01', token: key(9) } })).token); // thẻ sai thì không xoá được của ai
+  assert.equal((await send('/account/login', { user: 'na_01', proof: pass1, look: true })).status, 200);
+  await ask('b@example.com'); assert.ok((await make({ user: 'b@example.com', from: { user: 'na_01', token: old } })).token);
+  assert.equal((await send('/account/login', { user: 'na_01', proof: pass1 })).error, 'login');
+});
+
+test('không dội thư được', async t => {
+  const { env, pass, box, ask } = post(t);
+  await ask(na); assert.equal((await ask(na)).error, 'mail_soon');
+  for (let i = 0; i < 20; i++) { pass(0.1); await ask(na); }
+  assert.equal(box.length, 5);
+  pass(24); assert.equal((await ask(na)).status, 200);
+  // Một địa chỉ mạng gửi tới nhiều người.
+  const from = (email, net) => worker.fetch(new Request('http://x/account/code', { method: 'POST', headers: { 'cf-connecting-ip': net }, body: JSON.stringify({ user: email, what: 'new' }) }), env);
+  box.length = 0; for (let i = 0; i < 20; i++) await from(`x${i}@example.com`, '1.2.3.4');
+  assert.equal(box.length, 10);
+  assert.equal((await from('y@example.com', '1.2.3.5')).status, 200);
+  assert.ok(!JSON.stringify(await env.DB.prepare('SELECT * FROM mails').all()).includes('1.2.3.4'));
+});
+
+test('cả máy chủ gửi không quá hạn mức một ngày', async t => {
+  const { box, ask } = post(t);
+  let last; for (let i = 0; i < 100; i++) last = await ask(`n${i}@example.com`);
+  assert.equal(box.length, 95); assert.equal(last.error, 'mail_full');
+});
+
+test('email hỏng và dịch vụ thư hỏng', async t => {
+  const { env, pass, box, ask } = post(t);
+  for (const email of ['', 'x', 'a@b', 'A@c.com', 'a b@c.com', 'a@c.com,b@c.com', 'a@c.com\nBcc: x@y.com', '<a@c.com>', 'a@-c.com', 'a@c..com', null, 5, ['a@c.com'], 'x'.repeat(99) + '@c.com']) assert.equal((await ask(email)).status, 400, String(email));
+  assert.equal((await ask(na, 'khac')).status, 400);
+  assert.equal(box.length, 0);
+  env.MAIL = async () => false; assert.equal((await ask(na)).error, 'mail_failed');
+  delete env.MAIL; pass(0.1); assert.equal((await ask(na)).error, 'mail_off');
+});
+
+test('gửi qua Resend đúng cách, và không giữ mã ở dạng đọc được', async t => {
+  const { env, ask } = post(t), seen = [];
+  delete env.MAIL; Object.assign(env, { RESEND_KEY: 'khoa-gia', MAIL_FROM: 'Nuôi rắn <ma@example.com>' });
+  t.mock.method(globalThis, 'fetch', async (url, init) => (seen.push([url, init]), new Response('{"id":"1"}')));
+  assert.equal((await ask(na)).status, 200);
+  const [url, init] = seen[0], mail = JSON.parse(init.body), code = mail.subject.slice(0, 6);
+  assert.equal(url, 'https://api.resend.com/emails'); assert.equal(init.headers.authorization, 'Bearer khoa-gia'); assert.ok(init.headers['user-agent']);
+  assert.deepEqual([mail.from, mail.to], ['Nuôi rắn <ma@example.com>', [na]]);
+  assert.ok(/^\d{6}$/.test(code) && mail.text.includes(code) && mail.html.includes(code));
+  assert.notEqual((await env.DB.prepare('SELECT * FROM codes').first()).code, code);
+});

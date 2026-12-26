@@ -26,10 +26,10 @@ sealed partial class Keeper
         _account.Activate();
     }
 
-    /// <summary>Lập tài khoản với con rắn đang nuôi. Trả về câu báo lỗi, null là xong.</summary>
-    public Task<string?> Register(string user, string proof) => Alone(async () =>
+    /// <summary>Lập tài khoản với con rắn đang nuôi; đang ở tài khoản kiểu cũ thì tài khoản đó được thay. Trả về câu báo lỗi, null là xong.</summary>
+    public Task<string?> Register(string user, string proof, string digits) => Alone(async () =>
     {
-        var (reply, code) = await Account.New(user, proof, Mine);
+        var (reply, code) = await Account.New(user, proof, digits, Mine, _nest.Token is { } old ? new { user = User, token = old } : null);
         if (reply?.Token is not { } token) return Cloud.Explain(code ?? "broken");
         Enter(user, token);
         return null;

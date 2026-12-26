@@ -45,9 +45,19 @@ Số giờ được công nhận không quá 24 giờ cộng thời gian thật 
 - Mật khẩu được băm chậm ngay trên máy người chơi, máy chủ băm thêm lần nữa rồi mới cất. Không ai đọc lại được, kể cả chủ máy chủ.
 - Mỗi tài khoản chỉ có một máy đang đăng nhập; máy vào sau thay máy trước, để một con rắn không lớn ở hai nơi.
 - Gõ sai 10 lần liền thì tài khoản bị khoá đăng nhập 10 phút; máy đang đăng nhập vẫn lưu bình thường.
-- Không có cách lấy lại mật khẩu. Máy nào còn đăng nhập thì đổi được mật khẩu mới.
+- Tên tài khoản là email. Đăng ký và quên mật khẩu đều cần mã 6 số gửi qua thư; mã sống 15 phút, gõ sai 5 lần là hỏng.
+- Tài khoản lập ở bản 1.17.0 dùng tên đăng nhập, không có email nên không lấy lại mật khẩu được; trong trò chơi có nút chuyển sang email.
+- Máy nào còn đăng nhập thì đổi được mật khẩu mà không cần mã.
+- Mỗi email nhận nhiều nhất 5 thư một ngày, mỗi địa chỉ mạng xin được 10, cả máy chủ gửi nhiều nhất 95 (gói miễn phí của Resend là 100).
 - Cột `save` có cả khoá xếp hạng của người chơi, để sang máy khác vẫn giữ chỗ trên bảng.
 
 Xoá một tài khoản khi người chơi yêu cầu:
 
-    npx wrangler d1 execute nuoi-ran --remote --command "DELETE FROM accounts WHERE user = 'ten_dang_nhap'"
+    npx wrangler d1 execute nuoi-ran --remote --command "DELETE FROM accounts WHERE user = 'email'; DELETE FROM codes WHERE user = 'email'"
+
+## Gửi thư
+
+1. Tạo tài khoản ở resend.com, thêm tên miền `mail.nvphuong.io.vn` và các bản ghi DNS mà trang đó đưa ra.
+2. Tạo API key chỉ có quyền gửi, rồi chạy trong thư mục `server`: `npx wrangler secret put RESEND_KEY` và dán khoá vào.
+
+Chưa có khoá thì mọi thứ khác vẫn chạy, chỉ phần gửi mã báo là chưa mở. Chạy thử trên máy thì mã hiện ngay ở cửa sổ `local.mjs`.

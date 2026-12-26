@@ -4,12 +4,16 @@
 //   POST /score {key, name, hours, meals, size}      gửi điểm; thêm "view": true để nhận luôn bảng và hạng của mình
 //   POST /leave {key}                                rời bảng, xoá hết dữ liệu của mình
 //
-//   POST /account/new      {user, proof, save}       đăng ký, nhận thẻ đăng nhập (token)
+//   POST /account/code     {user, what}               gửi mã 6 số tới email; what là new (đăng ký) hoặc reset (quên mật khẩu)
+//   POST /account/new      {user, proof, save, code, from?}  đăng ký, nhận thẻ đăng nhập (token); from {user, token} là tài khoản cũ được thay thế
+//   POST /account/reset    {user, proof, code}        đặt mật khẩu mới, mọi máy phải đăng nhập lại
 //   POST /account/login    {user, proof, save?}      đăng nhập, nhận thẻ mới và con rắn; kèm save thì con đó thay con cũ
 //                          {user, proof, look: true} chỉ xem con rắn, máy đang đăng nhập không bị đẩy ra
 //   POST /account/save     {user, token, save}       lưu con rắn
 //   POST /account/password {user, token, proof}      đổi mật khẩu
 //   POST /account/logout   {user, token}
+//
+// user là email. Bản 1.17.0 dùng tên đăng nhập và không có mã; các tài khoản đó vẫn chạy.
 //
 // proof là mật khẩu đã được game băm chậm (PBKDF2), nên máy chủ không bao giờ thấy mật khẩu thật.
 //
@@ -21,6 +25,8 @@ const MEALS_PER_HOUR = 150;  // ăn liên tục, mỗi lượt 3 icon, cũng kh�
 const GROW_HOURS = 100, BEST_MEAL = 0.3; // khớp với Config.cs: GrowHours, và MealHours nhân 3 cho icon to nhất
 const SHOWN = 50, DEEPEST = 1000;        // hiện bao nhiêu người, và đếm hạng tới đâu thì thôi
 const TRIES = 10, COOL = 600; // gõ sai chừng này lần liền thì phải chờ chừng này giây
+const CODE_LIVES = 900, CODE_TRIES = 5;  // mã gửi qua thư sống chừng này giây, và gõ sai được chừng này lần
+const MAIL_GAP = 60, MAILS_EACH = 5, MAILS_NET = 10, MAILS_ALL = 95; // giãn cách giữa hai thư, số thư một ngày cho mỗi email, mỗi địa chỉ mạng, và cả máy chủ (gói miễn phí của Resend là 100)
 const REST = 60;             // hai lần ghi của một người cách nhau ít nhất chừng này giây
 
 export default {
@@ -37,8 +43,8 @@ export default {
 
       const body = await read(request);
       if (account) {
-        if (!body || typeof body.user !== 'string' || !/^[a-z0-9_]{3,20}$/.test(body.user)) return reply({ error: 'bad_request' }, 400);
-        return await account(env.DB, body, Math.floor(Date.now() / 1000));
+        if (!body || typeof body.user !== 'string' || !NAME.test(body.user) && !isEmail(body.user)) return reply({ error: 'bad_request' }, 400);
+        return await account(env.DB, body, Math.floor(Date.now() / 1000), env, request.headers.get('cf-connecting-ip'));
       }
       if (!body || typeof body.key !== 'string' || !/^[0-9a-f]{64}$/.test(body.key)) return reply({ error: 'bad_request' }, 400);
       const id = await hash(body.key);
@@ -81,17 +87,31 @@ async function score(db, id, body) {
 
 // ------------------------------------------------------------------ tài khoản
 
-const SECRET = /^[0-9a-f]{64}$/, bad = () => reply({ error: 'bad_request' }, 400), out = () => reply({ error: 'signed_out' }, 401);
+const NAME = /^[a-z0-9_]{3,20}$/, SECRET = /^[0-9a-f]{64}$/, bad = () => reply({ error: 'bad_request' }, 400), out = () => reply({ error: 'signed_out' }, 401);
 
 const accounts = {
-  async new(db, { user, proof, save: raw }, now) {
+  async code(db, { user, what }, now, env, net) {
+    if (what !== 'new' && what !== 'reset' || !isEmail(user)) return bad();
+    const known = await db.prepare('SELECT 1 AS yes FROM accounts WHERE user = ?').bind(user).first();
+    if (what === 'new' && known) return reply({ error: 'taken' }, 409);
+    if (what === 'reset' && !known) return reply({ error: 'no_account' }, 404);
+    return await sendCode(db, env, net, user, what, now);
+  },
+
+  async new(db, { user, proof, save: raw, code, from }, now) {
     const save = cleanSave(raw);
     if (!SECRET.test(proof) || !save) return bad();
+    if (!NAME.test(user)) {
+      const error = await useCode(db, user, 'new', code, now);
+      if (error) return reply({ error }, 400);
+    }
     const salt = secret(), token = secret();
     const made = await db.prepare(`INSERT INTO accounts (user, salt, pass, token, save, hours, meals, since, seen) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT (user) DO NOTHING RETURNING user`)
       .bind(user, salt, await hash(salt + proof), await hash(token), JSON.stringify(save), save.hours, save.meals, now, now).first();
-    return made ? reply({ token, save }) : reply({ error: 'taken' }, 409);
+    if (!made) return reply({ error: 'taken' }, 409);
+    if (from && SECRET.test(from.token) && typeof from.user === 'string') await db.prepare('DELETE FROM accounts WHERE user = ? AND token = ?').bind(from.user, await hash(from.token)).run();
+    return reply({ token, save });
   },
 
   async login(db, { user, proof, look, save: raw }, now) {
@@ -142,7 +162,61 @@ const accounts = {
     await db.prepare('UPDATE accounts SET token = NULL WHERE user = ? AND token = ?').bind(user, await hash(token)).run();
     return reply({ done: true });
   },
+
+  async reset(db, { user, code, proof }, now) {
+    if (!SECRET.test(proof)) return bad();
+    const error = await useCode(db, user, 'reset', code, now);
+    if (error) return reply({ error }, 400);
+    const salt = secret();
+    await db.prepare('UPDATE accounts SET salt = ?, pass = ?, token = NULL, tries = 0 WHERE user = ?').bind(salt, await hash(salt + proof), user).run();
+    return reply({ done: true });
+  },
 };
+
+/** Gửi mã 6 số. Đếm lượt trước khi gửi, để không ai dùng máy chủ này làm chỗ dội thư. */
+async function sendCode(db, env, net, email, what, now) {
+  if (!env.MAIL && !env.RESEND_KEY) return reply({ error: 'mail_off' }, 503);
+  const day = Math.floor(now / 86400);
+  const spend = (who, most, gap) => db.prepare(`INSERT INTO mails (who, day, count, last) VALUES (?1, ?2, 1, ?3)
+    ON CONFLICT (who) DO UPDATE SET count = CASE WHEN day = ?2 THEN count + 1 ELSE 1 END, day = ?2, last = ?3
+    WHERE (day <> ?2 OR count < ?4) AND ?3 - last >= ?5 RETURNING who`).bind(who, day, now, most, gap).first();
+  await db.prepare('DELETE FROM mails WHERE day < ?').bind(day).run();
+  if (net && !await spend('net:' + await hash(`${day}/${net}`), MAILS_NET, 0) || !await spend('mail:' + await hash(email), MAILS_EACH, MAIL_GAP)) return reply({ error: 'mail_soon' }, 429);
+  if (!await spend('all', MAILS_ALL, 0)) return reply({ error: 'mail_full' }, 429);
+
+  const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6, '0');
+  await db.prepare(`INSERT INTO codes (user, what, code, sent, tries) VALUES (?1, ?2, ?3, ?4, 0)
+    ON CONFLICT (user) DO UPDATE SET what = ?2, code = ?3, sent = ?4, tries = 0`)
+    .bind(email, what, await hash(`${email}/${what}/${code}`), now).run();
+
+  const why = what === 'new' ? 'tạo tài khoản' : 'đặt mật khẩu mới';
+  const good = await (env.MAIL ?? resend)({
+    from: env.MAIL_FROM, to: [email], subject: `${code} là mã Nuôi rắn của bạn`,
+    text: `Mã của bạn là ${code}\n\nDùng mã này để ${why} trong trò chơi Nuôi rắn. Mã có hiệu lực trong 15 phút.\n\nNếu không phải bạn yêu cầu thì cứ bỏ qua thư này, và đừng đưa mã cho ai.`,
+    html: `<div style="font-family:Segoe UI,Arial,sans-serif;color:#263026;max-width:420px;margin:auto;padding:24px"><p>Dùng mã này để ${why} trong trò chơi <b>Nuôi rắn</b>:</p><p style="font-size:32px;letter-spacing:6px;font-weight:600;background:#def0d6;border-radius:12px;padding:16px;text-align:center">${code}</p><p>Mã có hiệu lực trong 15 phút.</p><p style="color:#707a6e;font-size:13px">Nếu không phải bạn yêu cầu thì cứ bỏ qua thư này, và đừng đưa mã cho ai.</p></div>`,
+  }, env);
+  return good ? reply({ done: true }) : reply({ error: 'mail_failed' }, 502);
+}
+
+/** Thử một mã, trả về mã lỗi. Lượt thử được tính ngay trong lệnh đọc nên gõ dồn dập cũng không quá số lần cho phép. */
+async function useCode(db, user, what, code, now) {
+  if (typeof code !== 'string' || !/^\d{6}$/.test(code)) return 'code';
+  const row = await db.prepare('UPDATE codes SET tries = tries + 1 WHERE user = ? AND what = ? AND code IS NOT NULL AND sent > ? AND tries < ? RETURNING code')
+    .bind(user, what, now - CODE_LIVES, CODE_TRIES).first();
+  if (!row) return 'code_old';
+  if (await hash(`${user}/${what}/${code}`) !== row.code) return 'code';
+  return await db.prepare('UPDATE codes SET code = NULL WHERE user = ? AND code = ? RETURNING user').bind(user, row.code).first() ? null : 'code_old'; // mỗi mã dùng một lần
+}
+
+async function resend(mail, env) {
+  const answer = await fetch('https://api.resend.com/emails', {
+    method: 'POST', headers: { authorization: `Bearer ${env.RESEND_KEY}`, 'content-type': 'application/json', 'user-agent': 'nuoi-ran' }, body: JSON.stringify(mail),
+  });
+  if (!answer.ok) console.error('resend', answer.status, (await answer.text()).slice(0, 300));
+  return answer.ok;
+}
+
+const isEmail = text => typeof text === 'string' && text.length <= 100 && /^[a-z0-9._%+-]{1,64}@([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/.test(text);
 
 /** Con rắn gửi lên, chỉ giữ những phần đã biết; có phần nào sai thì trả về null. */
 function cleanSave(raw) {

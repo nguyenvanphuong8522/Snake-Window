@@ -51,9 +51,16 @@ static class Cloud
     public static string Explain(string code) => code switch
     {
         "name" => "Biệt danh dài 2 tới 16 ký tự, chỉ gồm chữ, số, dấu cách và gạch ngang.",
-        "taken" => "Tên đăng nhập này đã có người dùng. Nếu là của bạn thì chọn Đăng nhập.",
-        "login" => "Sai tên đăng nhập hoặc mật khẩu.",
+        "taken" => "Email này đã có tài khoản. Bạn chọn Đăng nhập nhé.",
+        "login" => "Sai email hoặc mật khẩu.",
         "locked" => "Gõ sai nhiều lần quá. Bạn chờ mười phút rồi thử lại nhé.",
+        "no_account" => "Email này chưa có tài khoản.",
+        "code" => "Mã chưa đúng. Mã gồm 6 số trong thư mới nhất.",
+        "code_old" => "Mã đã hết hạn hoặc gõ sai nhiều lần. Bạn quay lại gửi mã mới nhé.",
+        "mail_soon" => "Vừa gửi mã rồi. Bạn chờ một phút hãy gửi lại, mỗi ngày nhiều nhất 5 lần.",
+        "mail_full" => "Hôm nay máy chủ đã gửi hết số thư cho phép, mai bạn thử lại nhé.",
+        "mail_failed" => "Không gửi được thư tới địa chỉ đó. Bạn xem lại rồi thử lại nhé.",
+        "mail_off" => "Máy chủ chưa mở phần gửi thư.",
         "signed_out" => "Tài khoản đã đăng nhập ở máy khác, nên máy này không lưu lên nữa.",
         "too_many" => "Bạn thử hơi nhanh, chờ một phút rồi làm lại nhé.",
         "offline" => "Không nối được tới máy chủ.\nBạn xem lại mạng rồi thử lại nhé.",

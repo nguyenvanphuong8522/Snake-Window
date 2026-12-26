@@ -33,6 +33,7 @@ export function serve(env, port) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = Number(process.argv[2] ?? 8787);
-  await serve({ DB: openDb(fileURLToPath(new URL('./local.db', import.meta.url))) }, port);
+  const MAIL = async mail => (console.log(`Thư giả gửi tới ${mail.to}: ${mail.subject}`), true); // chạy thử thì mã hiện ở đây, không gửi thư thật
+  await serve({ DB: openDb(fileURLToPath(new URL('./local.db', import.meta.url))), MAIL }, port);
   console.log(`Máy chủ xếp hạng thử: http://localhost:${port}/top  (Ctrl+C để tắt)`);
 }

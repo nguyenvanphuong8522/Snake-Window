@@ -12,7 +12,7 @@ CREATE INDEX IF NOT EXISTS players_by_hours ON players (hours DESC);
 
 -- Tài khoản: mỗi người một dòng. Mật khẩu và thẻ đăng nhập chỉ được giữ dưới dạng mã băm, không đọc ngược lại được.
 CREATE TABLE IF NOT EXISTS accounts (
-  user   TEXT PRIMARY KEY,
+  user   TEXT PRIMARY KEY,  -- email; tài khoản lập ở bản 1.17.0 thì là tên đăng nhập
   salt   TEXT NOT NULL,
   pass   TEXT NOT NULL,
   token  TEXT,              -- máy đang đăng nhập; chỉ một máy, máy vào sau thay máy trước
@@ -23,4 +23,21 @@ CREATE TABLE IF NOT EXISTS accounts (
   seen   INTEGER NOT NULL,
   tries  INTEGER NOT NULL DEFAULT 0, -- số lần gõ sai liên tiếp, và lần thử gần nhất
   tried  INTEGER NOT NULL DEFAULT 0
+) WITHOUT ROWID;
+
+-- Mã 6 số gửi qua thư để xác nhận email khi đăng ký, hoặc để đặt mật khẩu mới. Mỗi người có nhiều nhất một mã, chỉ giữ bản băm.
+CREATE TABLE IF NOT EXISTS codes (
+  user  TEXT PRIMARY KEY,
+  what  TEXT NOT NULL,     -- new hoặc reset
+  code  TEXT,              -- null là đã dùng
+  sent  INTEGER NOT NULL,
+  tries INTEGER NOT NULL
+) WITHOUT ROWID;
+
+-- Đếm số thư đã gửi trong ngày: theo địa chỉ nhận và địa chỉ mạng (đều chỉ giữ bản băm, qua ngày là xoá), và tổng cộng.
+CREATE TABLE IF NOT EXISTS mails (
+  who   TEXT PRIMARY KEY,
+  day   INTEGER NOT NULL,
+  count INTEGER NOT NULL,
+  last  INTEGER NOT NULL
 ) WITHOUT ROWID;

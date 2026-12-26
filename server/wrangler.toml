@@ -4,6 +4,10 @@ compatibility_date = "2026-09-01"
 workers_dev = false
 routes = [{ pattern = "ran.nvphuong.io.vn", custom_domain = true }]
 
+# Thư quên mật khẩu gửi qua Resend từ địa chỉ này. Khoá không để ở đây: npx wrangler secret put RESEND_KEY
+[vars]
+MAIL_FROM = "Nuôi rắn <ma@mail.nvphuong.io.vn>"
+
 [[d1_databases]]
 binding = "DB"
 database_name = "nuoi-ran"

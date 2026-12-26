@@ -33,19 +33,20 @@ static partial class Account
 
     public const int Shortest = 8;
 
-    [GeneratedRegex("^[a-z0-9_]{3,20}$")] private static partial Regex GoodUser();
-    public static string Tidy(string user) => user.Trim().ToLowerInvariant();
+    // Giống hệt cách kiểm tra trong server/worker.js.
+    [GeneratedRegex(@"^[a-z0-9._%+-]{1,64}@([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$")] private static partial Regex GoodEmail();
+    [GeneratedRegex("^[a-z0-9_]{3,20}$")] private static partial Regex GoodName();
 
-    /// <summary>Chỗ chưa đúng trong tên và mật khẩu; null là được.</summary>
-    public static string? Flaw(string user, string password) =>
-        !GoodUser().IsMatch(user) ? "Tên đăng nhập dài 3 tới 20 ký tự, chỉ gồm chữ không dấu, số và gạch dưới."
-        : password.Length < Shortest ? $"Mật khẩu cần ít nhất {Shortest} ký tự." : null;
+    public static bool IsEmail(string user) => user.Length <= 100 && GoodEmail().IsMatch(user);
+    /// <summary>Tài khoản lập ở bản 1.17.0, dùng tên đăng nhập thay cho email.</summary>
+    public static bool IsOld(string user) => GoodName().IsMatch(user);
+    public static string Tidy(string user) => user.Trim().ToLowerInvariant();
 
     /// <summary>Băm chậm để ai có trộm được dữ liệu máy chủ thì cũng rất lâu mới dò ra. Mất một phần mấy giây nên làm ở luồng khác.</summary>
     public static Task<string> Proof(string user, string password) => Task.Run(() => Convert.ToHexStringLower(Rfc2898DeriveBytes.Pbkdf2(
         Encoding.UTF8.GetBytes(password.Normalize()), Encoding.UTF8.GetBytes("nuoi-ran/account/" + user), 600_000, HashAlgorithmName.SHA256, 32)));
 
-    public static Task<(Reply? Answer, string? Code)> New(string user, string proof, SavedSnake save) => Ask("new", new { user, proof, save });
+    public static Task<(Reply? Answer, string? Code)> New(string user, string proof, string code, SavedSnake save, object? from) => Ask("new", new { user, proof, code, save, from });
     /// <summary>Xem con rắn trong tài khoản mà chưa đăng nhập, máy khác đang dùng không bị đẩy ra.</summary>
     public static Task<(Reply? Answer, string? Code)> Look(string user, string proof) => Ask("login", new { user, proof, look = true });
     /// <summary>Đăng nhập; kèm save thì con đó thay con trong tài khoản.</summary>
@@ -53,6 +54,10 @@ static partial class Account
     public static Task<(Reply? Answer, string? Code)> Save(string user, string token, SavedSnake save) => Ask("save", new { user, token, save });
     public static Task<(Reply? Answer, string? Code)> Password(string user, string token, string proof) => Ask("password", new { user, token, proof });
     public static Task<(Reply? Answer, string? Code)> Logout(string user, string token) => Ask("logout", new { user, token });
+
+    /// <summary>Xin mã qua email: what là new để đăng ký, reset để đặt mật khẩu mới.</summary>
+    public static Task<(Reply? Answer, string? Code)> SendCode(string user, string what) => Ask("code", new { user, what });
+    public static Task<(Reply? Answer, string? Code)> Reset(string user, string code, string proof) => Ask("reset", new { user, code, proof });
 
     static Task<(Reply? Answer, string? Code)> Ask(string what, object body) => Cloud.Ask<Reply>(HttpMethod.Post, "/account/" + what, body);
 }
