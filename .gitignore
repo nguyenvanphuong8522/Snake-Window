@@ -1,0 +1,14 @@
+# File build
+bin/
+obj/
+publish/
+
+# Dữ liệu nuôi, riêng của từng máy
+save.json
+save.json.bak
+save.json.tmp
+
+# IDE
+.vs/
+.vscode/
+*.user
