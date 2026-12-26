@@ -97,6 +97,8 @@ sealed unsafe partial class PetWindow : Form
         Idle = (Snake.Resting && !SnakePainter.Licking(Snake.Time) || Snake.Asleep) && Vector2.Distance(head, Snake.Nodes[0]) + Vector2.Distance(tail, Snake.Nodes[^1]) < 1; // cửa sổ bị kéo thì vẽ đủ nhịp
         Render();
 
+        float knock = Snake.TakeKnock();
+        if (knock > 0 && _keeper.Audible) Thud.Play(knock, (float)State.Size);
         bool tongue = !Snake.Asleep && !Snake.Dizzy && Snake.JawAngle < 0.002f && SnakePainter.Licking(Snake.Time);
         if (tongue && !_tongue && _keeper.Audible) Hiss.Play();
         _tongue = tongue;

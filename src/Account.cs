@@ -20,7 +20,7 @@ sealed record SavedSnake(double Hours, int Meals, double Bonus, int? Color, stri
     public bool Same(SavedSnake other) => Meals == other.Meals && Math.Abs(Hours - other.Hours) < 0.1;
     /// <summary>Mới nở, bỏ đi cũng không tiếc.</summary>
     public bool Fresh => Hours < 0.2 && Meals == 0;
-    public override string ToString() => $"{RankWindow.Age(Hours)}, {Meals} bữa";
+    public override string ToString() => $"{RankPage.Age(Hours)}, {Meals} bữa";
 }
 
 /// <summary>

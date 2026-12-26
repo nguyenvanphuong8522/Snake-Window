@@ -336,6 +336,7 @@ public sealed partial class Snake
             Substep(h, world);
         }
         _handWas = _heldAt;
+        ListenKnock(dt);
 
         UpdateRoll(dt);
         TrimTrail();
@@ -738,6 +739,7 @@ public sealed partial class Snake
     {
         float floor = _pos[^1].Y;
         StartFalling();
+        _hush = 1.5f;
         for (int i = 0; i < Count; i++) _vel[i] = new Vector2(-Math.Max(0, floor - _pos[i].Y) * 3.5f, 0);
     }
 
@@ -1552,6 +1554,7 @@ public sealed partial class Snake
             var v = (_pos[i] - _prev[i]) / h;
             float len = v.Length();
             if (len > max) v *= max / len;
+            Knock(i);
             // Đập mạnh vào cạnh thì dội lại một phần.
             float into = Vector2.Dot(_vel[i], _bump[i]);
             if (into < -120 * _scale) v -= _bump[i] * into * 0.3f;
@@ -1559,6 +1562,44 @@ public sealed partial class Snake
             _vel[i] = v;
         }
     }
+
+    readonly Vector2[] _wall = new Vector2[Count];   // hướng đẩy ra của mặt mà đốt vừa đụng, trong bước này
+    readonly float[] _touched = new float[Count];    // lúc gần nhất đốt đó còn đụng mặt nào
+    float _knock, _knockAge, _loose, _hush;
+    bool _leapt;
+
+    /// <summary>
+    /// Cú đập vừa rồi mạnh cỡ nào, 0..1; 0 là không có. Đầu với thân thường đụng cách nhau vài khung hình,
+    /// nên chờ một chút rồi mới báo, lấy cú mạnh nhất.
+    /// </summary>
+    public float TakeKnock()
+    {
+        if (_knockAge < 0.04f) return 0;
+        float knock = _knock;
+        _knock = _knockAge = 0;
+        return knock;
+    }
+
+    void ListenKnock(float dt)
+    {
+        if (_knock > 0) _knockAge += dt;
+        // Tự nhảy thì mỗi cú nhảy kêu một tiếng; bò và trườn bình thường thì im, không thì kêu suốt ngày.
+        _leapt = Mode == Mode.Leaping && (_leapt || _knock > 0);
+        // Vừa ăn xong hay vừa dậy thì vòng cuộn bung ra tại chỗ, cũng không phải va đập.
+        _hush = Mode == Mode.Held ? 0 : _hush - dt;
+        _loose = _hush > 0 ? 0 : Mode is Mode.Falling or Mode.Held ? 1.5f : _loose - dt;
+    }
+
+    void Knock(int i)
+    {
+        if (_wall[i] == default) return;
+        float into = -Vector2.Dot(_vel[i], _wall[i]) / _scale;
+        _wall[i] = default;
+        // Khúc đuôi mảnh thì nhẹ nên đập cũng khẽ hơn.
+        if (_time - _touched[i] > 0.2f && into > SoftHit && _hush <= 0 && (_loose > 0 || Mode == Mode.Leaping && !_leapt)) _knock = Math.Max(_knock, Math.Clamp((into - SoftHit) / (HardHit - SoftHit), 0.02f, 1) * Math.Min(1, 0.3f + 0.7f * RadiusAt(i) / _radius));
+        _touched[i] = _time;
+    }
+    const float SoftHit = 350, HardHit = 2600; // pixel mỗi giây: chậm hơn thì không nghe gì, từ mức sau thì to hết cỡ
 
     void Link(int a, int b, float min, float max)
     {
@@ -1590,12 +1631,14 @@ public sealed partial class Snake
                 {
                     if (n.Y < -0.7f) contact = s.Id;
                     else _bump[i] = n;
+                    _wall[i] = n;
                 }
             }
 
         var free = _pos[i];
         bool floor = world.Confine(ref _pos[i], r);
         if (_pos[i].Y > free.Y) _bump[i] = new Vector2(0, 1); // đập mép trên màn hình
+        if (_pos[i] != free) _wall[i] = Vector2.Normalize(_pos[i] - free);
         if (floor)
             foreach (var s in world.Segments)
                 if (s.Owner < 0 && s.Side == Side.Top && _pos[i].X >= s.A && _pos[i].X <= s.B

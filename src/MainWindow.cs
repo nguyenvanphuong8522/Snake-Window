@@ -2,7 +2,7 @@ using System.Drawing.Drawing2D;
 
 namespace SnakePet;
 
-/// <summary>Cửa sổ chính: con vật lớn tới đâu, cho ngủ hay gọi dậy, đổi màu và vân da. Đóng lại thì chỉ ẩn đi, rắn vẫn ở ngoài.</summary>
+/// <summary>Cửa sổ chính: con vật lớn tới đâu, cho ngủ hay gọi dậy, đổi màu và vân da; bảng xếp hạng cũng mở ngay trong này. Đóng lại thì chỉ ẩn đi, rắn vẫn ở ngoài.</summary>
 sealed class MainWindow : Form
 {
     public const string AppName = "Nuôi rắn";
@@ -11,6 +11,8 @@ sealed class MainWindow : Form
         Track = Color.FromArgb(232, 236, 224), Leaf = Color.FromArgb(62, 146, 84), Sun = Color.FromArgb(240, 160, 48), Notice = Color.FromArgb(222, 92, 86);
 
     readonly Keeper _keeper;
+    readonly Sheet _home = new(); // màn hình chính; mở bảng xếp hạng thì cả tấm này ẩn đi
+    RankPage? _board;
     readonly Scene _scene;
     readonly Pill _rest, _more, _skins, _ranks, _account;
     readonly Speaker _sound;
@@ -40,11 +42,12 @@ sealed class MainWindow : Form
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = Paper;
         ForeColor = Ink;
-        DoubleBuffered = true;
+        _home.Paint += (_, e) => PaintBar(e.Graphics);
+        Controls.Add(_home);
         _night = keeper.Resting ? 1 : 0;
 
         _scene = new Scene { TabStop = false };
-        Controls.Add(_scene);
+        _home.Controls.Add(_scene);
         (_ageTitle, _age) = (AddLabel("Đã nuôi", Faint), AddLabel("", Ink));
         (_mealsTitle, _meals) = (AddLabel("Đã ăn", Faint), AddLabel("", Ink));
         (_grownTitle, _grown) = (AddLabel("Lớn được", Faint), AddLabel("", Ink));
@@ -58,11 +61,11 @@ sealed class MainWindow : Form
         foreach (var skein in _skeins)
         {
             skein.Click += (_, _) => { _keeper.UsePattern(skein.Kind); Reload(); };
-            Controls.Add(skein);
+            _home.Controls.Add(skein);
         }
         _skins = new Pill { Text = "Khác…", AccessibleName = "Vân da khác" };
         _skins.Click += (_, _) => PickPattern();
-        Controls.Add(_skins);
+        _home.Controls.Add(_skins);
         _hint = AddLabel($"Kéo icon ngoài desktop vào con rắn để cho ăn.\nIcon càng to, rắn càng mau lớn.", Notice);
         _sound = new Speaker(_scene);
         _sound.Click += (_, _) => { _keeper.ToggleSound(); Reload(); };
@@ -82,7 +85,7 @@ sealed class MainWindow : Form
     Label AddLabel(string text, Color color)
     {
         var label = new Label { Text = text, ForeColor = color, BackColor = Color.Transparent, TextAlign = ContentAlignment.MiddleCenter, UseMnemonic = false };
-        Controls.Add(label);
+        _home.Controls.Add(label);
         return label;
     }
 
@@ -90,7 +93,7 @@ sealed class MainWindow : Form
     {
         var pill = new Pill { Text = text };
         pill.Click += (_, _) => { click(); if (!IsDisposed) Reload(); };
-        Controls.Add(pill);
+        _home.Controls.Add(pill);
         return pill;
     }
 
@@ -100,7 +103,7 @@ sealed class MainWindow : Form
         var swatch = new Swatch { Rgb = rgb, Fill = Rgb(c), AccessibleName = rgb == null ? "Màu gốc" : $"Màu #{c:X6}" };
         swatch.Click += (_, _) => { _keeper.UseColor(rgb); Reload(); };
         _swatches.Add(swatch);
-        Controls.Add(swatch);
+        _home.Controls.Add(swatch);
     }
 
     // ------------------------------------------------------------------ bố cục
@@ -124,6 +127,12 @@ sealed class MainWindow : Form
         SuspendLayout();
         ClientSize = new Size(Px(360), Px(Cloud.Available ? 526 : 478));
         Font = text;
+        _home.Bounds = new Rectangle(Point.Empty, ClientSize);
+        if (_board != null)
+        {
+            _board.Bounds = _home.Bounds;
+            _board.Arrange(k);
+        }
         _scene.Bounds = Box(0, 0, 360, 190);
         _scene.Scale_ = k;
         _sound.Bounds = Box(320, 12, 28, 28);
@@ -157,7 +166,7 @@ sealed class MainWindow : Form
         _account.Bounds = Box(184, 474, 152, 36);
         ResumeLayout();
         foreach (var font in old) font.Dispose();
-        Invalidate();
+        _home.Invalidate();
     }
 
     protected override void OnDpiChanged(DpiChangedEventArgs e)
@@ -167,9 +176,8 @@ sealed class MainWindow : Form
         Location = e.SuggestedRectangle.Location;
     }
 
-    protected override void OnPaint(PaintEventArgs e)
+    void PaintBar(Graphics g)
     {
-        var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
         Pill.FillRound(g, _bar, _bar.Height / 2f, Track);
         float done = (float)Growth.Maturity(Chosen.Grown);
@@ -215,7 +223,7 @@ sealed class MainWindow : Form
         Write(_rest, _keeper.Resting ? "Gọi dậy" : "Cho ngủ");
 
         _sound.On = _keeper.Sound;
-        string tip = _keeper.Sound ? "Tắt tiếng xì" : "Bật tiếng xì";
+        string tip = _keeper.Sound ? "Tắt âm thanh" : "Bật âm thanh";
         if (_sound.AccessibleName != tip) _tips.SetToolTip(_sound, _sound.AccessibleName = tip);
 
         int? color = _keeper.Chosen.Paintjob;
@@ -230,7 +238,7 @@ sealed class MainWindow : Form
             s.Wear(color, grown, s.Kind == state.Pattern);
         }
         _scene.Show(grown, color, state.Pattern, _keeper.Resting, _keeper.Chosen.Status);
-        Invalidate(_bar);
+        _home.Invalidate(_bar);
         _swapping = true; // màu nền và nút chuyển dần sang trạng thái mới
         Blend();
     }
@@ -268,6 +276,40 @@ sealed class MainWindow : Form
     public static Color Mix(Color a, Color b, float t) =>
         Color.FromArgb((int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t));
 
+    // ------------------------------------------------------------------ bảng xếp hạng
+
+    public void ShowBoard()
+    {
+        if (_board != null) return;
+        _board = new RankPage(_keeper, GoHome, _k) { Bounds = _home.Bounds };
+        Controls.Add(_board);
+        _home.Visible = false;
+        Text = "Bảng xếp hạng";
+        _board.Select();
+        Run();
+        _ = _board.Look();
+    }
+
+    /// <summary>Đóng bảng xếp hạng, quay về màn hình chính.</summary>
+    public void GoHome()
+    {
+        if (_board is not { } board) return;
+        _board = null;
+        _home.Visible = true;
+        Text = AppName;
+        _ranks.Select();
+        board.Dispose();
+        Run();
+    }
+
+    protected override bool ProcessCmdKey(ref Message msg, Keys key)
+    {
+        if (base.ProcessCmdKey(ref msg, key)) return true;
+        if (key != (Keys.Alt | Keys.Left) || _board == null) return false;
+        GoHome();
+        return true;
+    }
+
     // ------------------------------------------------------------------ mở, đóng
 
     protected override void OnVisibleChanged(EventArgs e)
@@ -286,7 +328,7 @@ sealed class MainWindow : Form
     void Run()
     {
         if (_scene == null) return; // đang dựng dở
-        bool on = Visible && WindowState != FormWindowState.Minimized;
+        bool on = Visible && _board == null && WindowState != FormWindowState.Minimized;
         if (on && !_clock.Enabled) Reload();
         _clock.Enabled = on;
     }
@@ -297,6 +339,7 @@ sealed class MainWindow : Form
         {
             e.Cancel = true;
             Hide();
+            GoHome(); // lần sau mở lại là màn hình chính
             _keeper.PanelHidden();
         }
         base.OnFormClosing(e);
@@ -312,6 +355,12 @@ sealed class MainWindow : Form
         }
         base.Dispose(disposing);
     }
+}
+
+/// <summary>Tấm nền chứa một màn hình, vẽ không nháy.</summary>
+sealed class Sheet : Panel
+{
+    public Sheet() => DoubleBuffered = true;
 }
 
 /// <summary>Nút bo tròn. Nút ngủ có thêm hình mặt trăng hoặc mặt trời theo Night, nút xếp hạng có hình cúp, nút tài khoản có hình người.</summary>

@@ -36,7 +36,6 @@ sealed partial class Keeper : ApplicationContext
     readonly AutoResetEvent _wake = new(false);
     ColorWindow? _colors;
     MainWindow? _panel;
-    RankWindow? _board;
 
     volatile bool _running = true, _idle, _hidden, _asleep;
     int _pending;
@@ -220,8 +219,9 @@ sealed partial class Keeper : ApplicationContext
         {
             _sinceCheck = 0;
             CheckFullscreen();
-            _audible = _nest.Sound && Config.HissVolume > 0 && !_hidden && !_asleep && Away() < 120;
+            _audible = _nest.Sound && (Config.HissVolume > 0 || Config.ThudVolume > 0) && !_hidden && !_asleep && Away() < 120;
             Hiss.Hold(_audible);
+            Thud.Hold(_audible);
             GiveSpots();
             if (!_hidden) foreach (var pet in _pets) pet.StayOnTop();
         }
@@ -292,13 +292,8 @@ sealed partial class Keeper : ApplicationContext
 
     public void ShowRanking()
     {
-        if (_board == null)
-        {
-            _board = new RankWindow(this, _icon);
-            _board.FormClosed += (_, _) => _board = null;
-        }
-        _board.Show();
-        _board.Activate();
+        ShowPanel();
+        _panel!.ShowBoard();
     }
 
     public Task<Board> SendScore(bool view)
@@ -407,11 +402,11 @@ sealed partial class Keeper : ApplicationContext
 #endif
         _wake.Set();
         _colors?.Close();
-        _board?.Close();
         _account?.Close();
         _panel?.Dispose();
         foreach (var pet in _pets) pet.Depart();
         Hiss.Hold(false);
+        Thud.Hold(false);
         Hiss.Stop();
         DesktopIcons.ShowAll();
         _nest.Save();

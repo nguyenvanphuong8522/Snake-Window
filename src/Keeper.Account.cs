@@ -55,7 +55,7 @@ sealed partial class Keeper
         }
         // Con không nuôi nữa thì cũng không đứng trên bảng xếp hạng nữa.
         if (other.RankKey is { } gone && gone != _nest.RankKey) _ = Ranking.Leave(gone);
-        _board?.Close();
+        _panel?.GoHome();
         Enter(user, token);
         return null;
     });
@@ -88,7 +88,7 @@ sealed partial class Keeper
             // Máy khác đã đăng nhập: rắn ở đây vẫn sống tiếp nhưng thôi không gửi gì nữa, kể cả điểm.
             (_nest.Token, _nest.RankKey) = (null, null);
             Save();
-            _board?.Close();
+            _panel?.GoHome();
             _tray.ShowBalloonTip(8000, MainWindow.AppName, Cloud.Explain(code), ToolTipIcon.None);
         }
         if (code != null) return Cloud.Explain(code);
@@ -122,7 +122,7 @@ sealed partial class Keeper
             if (code != null) return Cloud.Explain(code);
             (_nest.Token, _nest.RankKey) = (null, null);
             Save();
-            _board?.Close();
+            _panel?.GoHome();
             return null;
         });
     }

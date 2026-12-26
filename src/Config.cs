@@ -44,6 +44,7 @@ static class Config
     // Âm thanh
     [Tune("Âm thanh", "Tiếng xì khi thè lưỡi to cỡ nào (0 là tắt)", 0, 1, 0.01)] public static float HissVolume = 0.1f;
     [Tune("Âm thanh", "Kiểu xì: 0 êm, 1 gắt, 2 trầm", 0, 2, 1)] public static int HissKind = 1;
+    [Tune("Âm thanh", "Tiếng va đập to cỡ nào (0 là tắt)", 0, 1, 0.01)] public static float ThudVolume = 0.3f; // cú mạnh nhất
 
     /// <summary>Địa chỉ máy chủ xếp hạng (thư mục server). Để trống thì trò chơi không có phần xếp hạng.</summary>
     public static string RankServer = "https://ran.nvphuong.io.vn";

@@ -30,12 +30,12 @@ sealed class AccountWindow : Form
         FormBorderStyle = FormBorderStyle.FixedSingle;
         MaximizeBox = MinimizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
-        BackColor = RankWindow.Paper;
-        ForeColor = RankWindow.Ink;
+        BackColor = RankPage.Paper;
+        ForeColor = RankPage.Ink;
 
         Pill Add(Func<Task> click)
         {
-            var pill = new Pill { Fill = RankWindow.Track, ForeColor = RankWindow.Ink };
+            var pill = new Pill { Fill = RankPage.Track, ForeColor = RankPage.Ink };
             pill.Click += async (_, _) => await click();
             return pill;
         }
@@ -46,11 +46,11 @@ sealed class AccountWindow : Form
         _second = Add(() => _step == Step.Home ? Go(Step.Password) : Choose(true));
         _third = Add(() => Go(Step.Register));
         _cancel = Add(Cancel);
-        (_main.Fill, _main.ForeColor) = (RankWindow.Leaf, Color.White);
-        Label Write(ContentAlignment at) => new() { ForeColor = RankWindow.Ink, UseMnemonic = false, TextAlign = at };
+        (_main.Fill, _main.ForeColor) = (RankPage.Leaf, Color.White);
+        Label Write(ContentAlignment at) => new() { ForeColor = RankPage.Ink, UseMnemonic = false, TextAlign = at };
         (_head, _text, _note) = (Write(ContentAlignment.MiddleCenter), Write(ContentAlignment.TopCenter), Write(ContentAlignment.TopCenter));
-        _text.ForeColor = RankWindow.Faint;
-        _forgot = new LinkLabel { Text = "Quên mật khẩu?", TextAlign = ContentAlignment.MiddleCenter, LinkColor = RankWindow.Leaf, ActiveLinkColor = RankWindow.Ink, LinkBehavior = LinkBehavior.HoverUnderline };
+        _text.ForeColor = RankPage.Faint;
+        _forgot = new LinkLabel { Text = "Quên mật khẩu?", TextAlign = ContentAlignment.MiddleCenter, LinkColor = RankPage.Leaf, ActiveLinkColor = RankPage.Ink, LinkBehavior = LinkBehavior.HoverUnderline };
         _forgot.LinkClicked += async (_, _) => await Go(Step.Forgot);
         void Set(Field field, string name, int most, bool secret = false)
         {
@@ -165,7 +165,7 @@ sealed class AccountWindow : Form
         bool moving = _step == Step.Register && _keeper.SignedIn, outside = _step == Step.Login || _step == Step.Register && !moving, home = _step == Step.Home;
         _toLogin.Visible = _toRegister.Visible = outside;
         foreach (var (tab, on) in ((Pill, bool)[])[(_toLogin, _step == Step.Login), (_toRegister, _step == Step.Register)])
-            (tab.Fill, tab.ForeColor) = on ? (RankWindow.Mine, RankWindow.Leaf) : (RankWindow.Track, RankWindow.Faint);
+            (tab.Fill, tab.ForeColor) = on ? (RankPage.Mine, RankPage.Leaf) : (RankPage.Track, RankPage.Faint);
         foreach (var field in Order) field.Visible = Uses(field);
         _pass.Hint = outside || moving ? "Mật khẩu" : "Mật khẩu mới";
         _head.Visible = _cancel.Visible = !outside;
@@ -202,7 +202,7 @@ sealed class AccountWindow : Form
     void Say(string text, bool bad = false)
     {
         _note.Text = text;
-        _note.ForeColor = bad ? RankWindow.Notice : RankWindow.Faint;
+        _note.ForeColor = bad ? RankPage.Notice : RankPage.Faint;
     }
 
     Task Go(Step step)

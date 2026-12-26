@@ -3,8 +3,8 @@ using System.Runtime.InteropServices;
 
 namespace SnakePet;
 
-/// <summary>Bảng xếp hạng. Ai cũng xem được; chỉ khi bấm tham gia thì điểm của mình mới được gửi đi.</summary>
-sealed class RankWindow : Form
+/// <summary>Trang xếp hạng trong cửa sổ chính. Ai cũng xem được; chỉ khi bấm tham gia thì điểm của mình mới được gửi đi.</summary>
+sealed class RankPage : Panel
 {
     public static readonly Color Ink = Color.FromArgb(38, 48, 38), Faint = Color.FromArgb(112, 122, 110), Paper = Color.FromArgb(252, 252, 248),
         Track = Color.FromArgb(232, 236, 224), Leaf = Color.FromArgb(62, 146, 84), Mine = Color.FromArgb(222, 240, 214), Notice = Color.FromArgb(222, 92, 86);
@@ -17,21 +17,20 @@ sealed class RankWindow : Form
     readonly Field _name = new() { Hint = "Biệt danh của bạn" };
     readonly Pill _join, _rename, _leave, _cancel;
     readonly Reloader _refresh;
+    readonly BackArrow _back;
     readonly ToolTip _tips = new();
     readonly List<Font> _fonts = [];
     bool _busy, _naming; // _naming: đã tham gia và đang gõ tên mới
 
-    public RankWindow(Keeper keeper, Icon icon)
+    public RankPage(Keeper keeper, Action home, float k)
     {
         _keeper = keeper;
-        Text = "Bảng xếp hạng";
-        Icon = icon;
-        AutoScaleMode = AutoScaleMode.None;
-        FormBorderStyle = FormBorderStyle.FixedSingle;
-        MaximizeBox = MinimizeBox = false;
-        StartPosition = FormStartPosition.CenterScreen;
         BackColor = Paper;
         ForeColor = Ink;
+        _back = new BackArrow(_podium.Backdrop) { AccessibleName = "Quay lại" };
+        _back.Click += (_, _) => home();
+        _tips.SetToolTip(_back, "Quay lại");
+        _podium.Controls.Add(_back);
         _head = new Label { Text = "Đưa rắn của bạn lên bảng", ForeColor = Ink, UseMnemonic = false };
         _note = new Label { ForeColor = Faint, UseMnemonic = false };
         Pill Add(string text, Color fill, Color ink, Func<Task> click)
@@ -57,11 +56,11 @@ sealed class RankWindow : Form
         };
         Controls.AddRange([_podium, _list, _card, _head, _note, _name, _join, _rename, _leave, _cancel]);
         _name.Box.Text = keeper.RankName;
-        Arrange(DeviceDpi / 96f);
+        Arrange(k);
         Dress();
     }
 
-    void Arrange(float k)
+    public void Arrange(float k)
     {
         Rectangle Box(float x, float y, float w, float h) => new((int)MathF.Round(x * k), (int)MathF.Round(y * k), (int)MathF.Round(w * k), (int)MathF.Round(h * k));
         var old = _fonts.ToArray();
@@ -74,17 +73,17 @@ sealed class RankWindow : Form
         }
         var look = new RankLook(k, Face("Segoe UI Semibold", 14), Face("Segoe UI", 12), Face("Segoe UI Semibold", 18));
         SuspendLayout();
-        ClientSize = Box(0, 0, 400, 576).Size;
         Font = Face("Segoe UI", 13);
-        _podium.Bounds = Box(0, 0, 400, 204);
+        _podium.Bounds = Box(0, 0, 360, 204);
         _podium.Dress(look);
-        _refresh.Bounds = Box(360, 12, 28, 28);
-        _list.Bounds = Box(12, 212, 380, 196);
+        _back.Bounds = Box(12, 12, 28, 28);
+        _refresh.Bounds = Box(320, 12, 28, 28);
+        _list.Bounds = Box(10, 212, 340, 146);
         _list.Dress(look);
-        _card.Bounds = Box(16, 418, 368, 52);
+        _card.Bounds = Box(14, 368, 332, 52);
         _card.Dress(look);
         _head.Font = look.Strong;
-        _head.Bounds = Box(16, 418, 368, 22);
+        _head.Bounds = Box(14, 366, 332, 22);
         _note.Font = look.Small;
         _name.Font = Face("Segoe UI", 15);
         ResumeLayout();
@@ -98,19 +97,12 @@ sealed class RankWindow : Form
     void Place()
     {
         bool joined = _keeper.Ranked;
-        _note.Bounds = joined ? _place(16, 478, 368, 36) : _place(16, 442, 368, 70);
-        _name.Bounds = _place(16, 524, _naming ? 188 : 240, 36);
-        _join.Bounds = _naming ? _place(212, 524, 84, 36) : _place(266, 524, 118, 36);
-        _cancel.Bounds = _place(304, 524, 80, 36);
-        _rename.Bounds = _place(92, 524, 104, 36);
-        _leave.Bounds = _place(204, 524, 104, 36);
-    }
-
-    protected override void OnDpiChanged(DpiChangedEventArgs e)
-    {
-        base.OnDpiChanged(e);
-        Arrange(e.DeviceDpiNew / 96f);
-        Location = e.SuggestedRectangle.Location;
+        _note.Bounds = joined ? _place(14, 428, 332, 36) : _place(14, 390, 332, 80);
+        _name.Bounds = _place(14, 476, _naming ? 156 : 206, 36);
+        _join.Bounds = _naming ? _place(178, 476, 80, 36) : _place(228, 476, 118, 36);
+        _cancel.Bounds = _place(266, 476, 80, 36);
+        _rename.Bounds = _place(72, 476, 104, 36);
+        _leave.Bounds = _place(184, 476, 104, 36);
     }
 
     /// <summary>Con lăn ở đâu trong cửa sổ cũng cuộn danh sách.</summary>
@@ -118,12 +110,6 @@ sealed class RankWindow : Form
     {
         base.OnMouseWheel(e);
         _list.Wheel(e);
-    }
-
-    protected override async void OnShown(EventArgs e)
-    {
-        base.OnShown(e);
-        await Look();
     }
 
     /// <summary>Chữ và nút tuỳ theo đã tham gia hay chưa.</summary>
@@ -157,12 +143,12 @@ sealed class RankWindow : Form
         _note.ForeColor = bad ? Notice : Faint;
     }
 
-    async Task Look() => await Do("Đang tải bảng…", _keeper.Ranked ? () => _keeper.SendScore(true) : Ranking.Top);
+    public async Task Look() => await Do("Đang tải bảng…", _keeper.Ranked ? () => _keeper.SendScore(true) : Ranking.Top);
     async Task Join() => await Do("Đang gửi…", () => _keeper.JoinRanking(_name.Box.Text), true);
 
     async Task Quit()
     {
-        if (MessageBox.Show(this, "Tên và điểm của bạn sẽ bị xoá khỏi bảng xếp hạng. Con rắn vẫn giữ nguyên.", "Rời bảng xếp hạng", MessageBoxButtons.OKCancel, MessageBoxIcon.None, MessageBoxDefaultButton.Button2) != DialogResult.OK) return;
+        if (MessageBox.Show(FindForm(), "Tên và điểm của bạn sẽ bị xoá khỏi bảng xếp hạng. Con rắn vẫn giữ nguyên.", "Rời bảng xếp hạng", MessageBoxButtons.OKCancel, MessageBoxIcon.None, MessageBoxDefaultButton.Button2) != DialogResult.OK) return;
         await Do("Đang rời bảng…", _keeper.LeaveRanking);
     }
 
@@ -173,7 +159,7 @@ sealed class RankWindow : Form
         Say(doing);
         Dress();
         var board = await ask();
-        if (IsDisposed) return; // đã đóng cửa sổ trong lúc chờ
+        if (IsDisposed) return; // đã quay về trong lúc chờ
         _busy = false;
         if (named && board.Error == null) _naming = false;
         Dress();
@@ -214,16 +200,16 @@ sealed record RankLook(float K, Font Strong, Font Small, Font Big)
     public void Row(Graphics g, Rectangle r, Ranked who)
     {
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        Pill.FillRound(g, new RectangleF(r.X, r.Y, r.Width - 1, r.Height - 1), Px(12), who.Me ? RankWindow.Mine : Color.FromArgb(243, 245, 237));
+        Pill.FillRound(g, new RectangleF(r.X, r.Y, r.Width - 1, r.Height - 1), Px(12), who.Me ? RankPage.Mine : Color.FromArgb(243, 245, 237));
         string rank = who.Rank is { } n ? $"{n}" : "1000+";
         int badge = Px(who.Rank is null ? 44 : 30), y = r.Y + (r.Height - Px(30)) / 2;
         var spot = new Rectangle(r.X + Px(10), y, badge, Px(30));
-        Pill.FillRound(g, spot, Px(15), who.Rank switch { 1 => Podium.Medals[0], 2 => Podium.Medals[1], 3 => Podium.Medals[2], _ => who.Me ? RankWindow.Leaf : Color.White });
-        TextRenderer.DrawText(g, rank, Small, spot, who.Me && who.Rank is not <= 3 ? Color.White : RankWindow.Ink, Middle | TextFormatFlags.NoPadding);
+        Pill.FillRound(g, spot, Px(15), who.Rank switch { 1 => Podium.Medals[0], 2 => Podium.Medals[1], 3 => Podium.Medals[2], _ => who.Me ? RankPage.Leaf : Color.White });
+        TextRenderer.DrawText(g, rank, Small, spot, who.Me && who.Rank is not <= 3 ? Color.White : RankPage.Ink, Middle | TextFormatFlags.NoPadding);
         int x = spot.Right + Px(8), age = Px(104), end = r.Right - Px(10) - age, half = r.Height / 2;
-        TextRenderer.DrawText(g, who.Name, Strong, new Rectangle(x, r.Y + Px(3), end - x, half), RankWindow.Ink, Left);
-        TextRenderer.DrawText(g, $"Lớn {who.Size * 100:0}% · {who.Meals} bữa", Small, new Rectangle(x, r.Y + half - Px(1), end - x, half - Px(3)), RankWindow.Faint, Left);
-        TextRenderer.DrawText(g, RankWindow.Age(who.Hours), Strong, new Rectangle(end, r.Y, age, r.Height), who.Me ? RankWindow.Leaf : RankWindow.Ink, Right);
+        TextRenderer.DrawText(g, who.Name, Strong, new Rectangle(x, r.Y + Px(3), end - x, half), RankPage.Ink, Left);
+        TextRenderer.DrawText(g, $"Lớn {who.Size * 100:0}% · {who.Meals} bữa", Small, new Rectangle(x, r.Y + half - Px(1), end - x, half - Px(3)), RankPage.Faint, Left);
+        TextRenderer.DrawText(g, RankPage.Age(who.Hours), Strong, new Rectangle(end, r.Y, age, r.Height), who.Me ? RankPage.Leaf : RankPage.Ink, Right);
     }
 }
 
@@ -231,7 +217,7 @@ sealed record RankLook(float K, Font Strong, Font Small, Font Big)
 sealed class Podium : Control
 {
     public static readonly Color[] Medals = [Color.FromArgb(250, 206, 92), Color.FromArgb(212, 219, 224), Color.FromArgb(232, 178, 132)];
-    static readonly (int Place, float X)[] Steps = [(1, 34), (0, 146), (2, 258)]; // thứ tự đứng: nhì, nhất, ba
+    static readonly (int Place, float X)[] Steps = [(1, 14), (0, 126), (2, 238)]; // thứ tự đứng: nhì, nhất, ba
     static readonly float[] Tops = [102, 120, 133];                             // bục của từng hạng cao tới đâu
     const float Wide = 108;
 
@@ -256,7 +242,7 @@ sealed class Podium : Control
     public void Show(List<Ranked> top, PetWindow mine)
     {
         (_top, _mine) = (top.Take(3).ToList(), mine);
-        AccessibleName = string.Join("; ", _top.Select(p => $"Hạng {p.Rank}: {p.Name}, {RankWindow.Age(p.Hours)}"));
+        AccessibleName = string.Join("; ", _top.Select(p => $"Hạng {p.Rank}: {p.Name}, {RankPage.Age(p.Hours)}"));
         Portraits();
     }
 
@@ -280,6 +266,9 @@ sealed class Podium : Control
                 foreach (var p in model.Nodes) { left = Math.Min(left, p.X); right = Math.Max(right, p.X); }
                 _feet[i] = new PointF((left + right) / 2 - box.X, 2000 - box.Y);
                 _snakes[i] = canvas.Bitmap.Clone(new Rectangle(0, 0, box.Width, box.Height), canvas.Bitmap.PixelFormat);
+                if (i != 1) continue;
+                _snakes[i]!.RotateFlip(RotateFlipType.RotateNoneFlipX); // con bên trái quay mặt vào giữa, đầu khỏi chạm nút quay lại
+                _feet[i].X = box.Width - _feet[i].X;
             }
         }
         Invalidate(true);
@@ -297,7 +286,7 @@ sealed class Podium : Control
             g.FillEllipse(brush, x * k, y * k, w * k, h * k);
         }
         var cloud = Color.FromArgb(150, 255, 255, 255);
-        foreach (var (x, y, s) in ((float, float, float)[])[(26, 26, 1), (300, 40, 0.8f)])
+        foreach (var (x, y, s) in ((float, float, float)[])[(52, 24, 1), (262, 38, 0.8f)])
         {
             using var puff = new GraphicsPath { FillMode = FillMode.Winding };
             puff.AddEllipse(x * k, (y + 8 * s) * k, 30 * s * k, 14 * s * k);
@@ -330,7 +319,7 @@ sealed class Podium : Control
             if (who != null) Pill.FillRound(g, block with { Height = 9 * k }, 4 * k, medal);
             if (who?.Me == true)
             {
-                using var ring = new Pen(RankWindow.Leaf, 2.5f * k);
+                using var ring = new Pen(RankPage.Leaf, 2.5f * k);
                 using var path = Pill.Round(block, 10 * k);
                 g.DrawPath(ring, path);
             }
@@ -342,9 +331,9 @@ sealed class Podium : Control
                 g.DrawImage(snake, new Rectangle((int)(block.X + block.Width / 2 - _feet[place].X), (int)(block.Y + 4 * k - _feet[place].Y), snake.Width, snake.Height), 0, 0, snake.Width, snake.Height, GraphicsUnit.Pixel);
             }
             float down = (Height / k - top - 60) / 2 + 4; // chữ nằm giữa phần bục nhìn thấy
-            TextRenderer.DrawText(g, $"{who?.Rank ?? place + 1}", _look.Big, Line(down, 24), who == null ? RankWindow.Faint : RankWindow.Ink, RankLook.Middle);
-            TextRenderer.DrawText(g, who?.Name ?? "Còn trống", who == null ? _look.Small : _look.Strong, Line(down + 23, 19), who == null ? RankWindow.Faint : RankWindow.Ink, RankLook.Middle | TextFormatFlags.NoPadding);
-            if (who != null) TextRenderer.DrawText(g, RankWindow.Age(who.Hours), _look.Small, Line(down + 41, 16), RankWindow.Ink, RankLook.Middle);
+            TextRenderer.DrawText(g, $"{who?.Rank ?? place + 1}", _look.Big, Line(down, 24), who == null ? RankPage.Faint : RankPage.Ink, RankLook.Middle);
+            TextRenderer.DrawText(g, who?.Name ?? "Còn trống", who == null ? _look.Small : _look.Strong, Line(down + 23, 19), who == null ? RankPage.Faint : RankPage.Ink, RankLook.Middle | TextFormatFlags.NoPadding);
+            if (who != null) TextRenderer.DrawText(g, RankPage.Age(who.Hours), _look.Small, Line(down + 41, 16), RankPage.Ink, RankLook.Middle);
         }
     }
 
@@ -375,7 +364,7 @@ sealed class RankList : Control
         {
             _rows = value;
             TabStop = Most > 0;
-            AccessibleDescription = string.Join("; ", value.Select(p => $"Hạng {p.Rank}: {p.Name}, {RankWindow.Age(p.Hours)}"));
+            AccessibleDescription = string.Join("; ", value.Select(p => $"Hạng {p.Rank}: {p.Name}, {RankPage.Age(p.Hours)}"));
             Scroll(_at);
         }
     }
@@ -440,10 +429,10 @@ sealed class RankList : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
-        g.Clear(RankWindow.Paper);
+        g.Clear(RankPage.Paper);
         if (_rows is not { Count: > 0 })
         {
-            if (_rows != null) TextRenderer.DrawText(g, "Chưa có ai từ hạng tư trở đi.\nRủ bạn bè nuôi rắn cùng nhé!", _look.Small, ClientRectangle, RankWindow.Faint, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            if (_rows != null) TextRenderer.DrawText(g, "Chưa có ai từ hạng tư trở đi.\nRủ bạn bè nuôi rắn cùng nhé!", _look.Small, ClientRectangle, RankPage.Faint, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
             return;
         }
         int gap = _look.Px(6), wide = Width - _look.Px(12);
@@ -453,7 +442,7 @@ sealed class RankList : Control
             if (y > Height) break;
             _look.Row(g, new Rectangle(_look.Px(4), y, wide - _look.Px(4), Step - gap), _rows[i]);
         }
-        if (Most > 0) Pill.FillRound(g, Thumb, _look.Px(5) / 2f, _grab >= 0 ? RankWindow.Faint : Color.FromArgb(200, 206, 192));
+        if (Most > 0) Pill.FillRound(g, Thumb, _look.Px(5) / 2f, _grab >= 0 ? RankPage.Faint : Color.FromArgb(200, 206, 192));
     }
 }
 
@@ -463,12 +452,12 @@ sealed class RankCard : Control
     RankLook _look = null!;
     Ranked? _row;
     public RankCard() => SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
-    public Ranked Row { set { _row = value; AccessibleName = $"Bạn: hạng {value.Rank?.ToString() ?? "ngoài 1000"}, {RankWindow.Age(value.Hours)}"; Invalidate(); } }
+    public Ranked Row { set { _row = value; AccessibleName = $"Bạn: hạng {value.Rank?.ToString() ?? "ngoài 1000"}, {RankPage.Age(value.Hours)}"; Invalidate(); } }
     public void Dress(RankLook look) { _look = look; Invalidate(); }
 
     protected override void OnPaint(PaintEventArgs e)
     {
-        e.Graphics.Clear(RankWindow.Paper);
+        e.Graphics.Clear(RankPage.Paper);
         if (_row != null) _look.Row(e.Graphics, ClientRectangle, _row);
     }
 }
@@ -476,7 +465,7 @@ sealed class RankCard : Control
 /// <summary>Ô gõ chữ có viền bo tròn.</summary>
 sealed class Field : Control
 {
-    public TextBox Box { get; } = new() { BorderStyle = BorderStyle.None, MaxLength = 32, BackColor = Color.White, ForeColor = RankWindow.Ink };
+    public TextBox Box { get; } = new() { BorderStyle = BorderStyle.None, MaxLength = 32, BackColor = Color.White, ForeColor = RankPage.Ink };
 
     public Field()
     {
@@ -507,13 +496,23 @@ sealed class Field : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
-        g.Clear(RankWindow.Paper);
+        g.Clear(RankPage.Paper);
         g.SmoothingMode = SmoothingMode.AntiAlias;
         float line = Height / (Box.Focused ? 18f : 26f);
         var r = new RectangleF(line / 2, line / 2, Width - line - 1, Height - line - 1);
         Pill.FillRound(g, r, r.Height / 2, Color.White);
-        using var pen = new Pen(Box.Focused ? RankWindow.Leaf : Color.FromArgb(196, 204, 188), line);
+        using var pen = new Pen(Box.Focused ? RankPage.Leaf : Color.FromArgb(196, 204, 188), line);
         using var path = Pill.Round(r, r.Height / 2);
         g.DrawPath(pen, path);
+    }
+}
+
+/// <summary>Nút quay về màn hình chính: mũi tên chỉ sang trái.</summary>
+sealed class BackArrow(Action<Graphics> behind) : RoundIcon(behind)
+{
+    protected override void Draw(Graphics g, Brush brush, Pen line)
+    {
+        g.DrawLine(line, 0.3f, 0.5f, 0.7f, 0.5f);
+        g.DrawLines(line, (PointF[])[new(0.46f, 0.33f), new(0.29f, 0.5f), new(0.46f, 0.67f)]);
     }
 }

@@ -206,7 +206,7 @@ sealed unsafe class SnakePainter : IDisposable
     // Miệng há: sọ giữ nguyên hình, hàm dưới xoay quanh khớp hàm, giữa hai hàm là lòng miệng và tấm màng hồng ở khoé miệng.
     // Toạ độ trong miệng tính từ khớp hàm: dọc theo một hàm và lệch ra ngoài hàm đó, đơn vị là pixel.
     const float Sag = 1.1f; // họng căng về phía bụng nhiều hơn cổ phình ra một bên chừng này lần
-    float _jaw, _jawLength, _foodDepth, _cover;
+    float _jaw, _jawLength, _foodDepth, _cover, _bow;
     Vector2 _skull; // chỗ của đốt đầu, không bị chỗ phình đẩy đi
     readonly float[] _swell = new float[9]; // chỗ phình dọc theo hàm dưới, từ khớp hàm ra chót mõm
     Vector2 _hinge, _dorsal, _upper, _lower, _axis, _down;
@@ -224,6 +224,7 @@ sealed unsafe class SnakePainter : IDisposable
         _axis = Turn(_jaw / 2);
         _down = -Turn(_jaw - MathF.PI / 2);
         (_foodDepth, _cover) = (snake.FoodDepth, snake.Cover);
+        _bow = 0.6f * _jawLength * MathF.Tan(Math.Clamp((MathF.PI - _jaw) / 2, 0, 1.4f));
         for (int i = 0; i < _swell.Length; i++) _swell[i] = snake.SwellAt(snake.NodeAt(i / (_swell.Length - 1f) * _jawLength));
     }
 
@@ -234,8 +235,11 @@ sealed unsafe class SnakePainter : IDisposable
         return _swell[k] + (_swell[k + 1] - _swell[k]) * (at - k);
     }
 
-    /// <summary>Một chỗ trên mép hàm dưới; có mồi bên trong thì hàm cong ra ngoài.</summary>
-    Vector2 LowerLip(float along) => _hinge + _lower * (along * _jawLength) + _down * (SwellIn(along) * 2.6f * along * (1 - along));
+    /// <summary>
+    /// Một chỗ trên mép hàm dưới; có mồi bên trong thì hàm cong ra ngoài. Cong quá mức này thì mép hàm dưới nối thẳng vào
+    /// hàm trên, góc miệng nhìn như lùi khỏi khớp hàm và hàm dưới trông ngắn hơn hàm trên.
+    /// </summary>
+    Vector2 LowerLip(float along) => _hinge + _lower * (along * _jawLength) + _down * (Math.Min(SwellIn(along) * 2.6f, _bow) * along * (1 - along));
 
     PointF[] LowerLips(float from, float to)
     {
