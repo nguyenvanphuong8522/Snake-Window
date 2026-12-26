@@ -5,34 +5,108 @@ namespace SnakePet;
 
 public enum Skin { Snake, Worm }
 
-/// <summary>Những gì cần nhớ giữa các lần mở: skin và tổng thời gian đã nuôi.</summary>
+/// <summary>Vân trên da rắn.</summary>
+public enum Pattern { Diamond, Net, Bands, Stripes, Spots, Plain }
+
+/// <summary>Những gì cần nhớ về một con rắn.</summary>
 public sealed class PetState
 {
+    /// <summary>Loài; tạm thời chỉ nuôi rắn nên chưa dùng tới, giữ lại cho dữ liệu cũ.</summary>
     [JsonConverter(typeof(JsonStringEnumConverter<Skin>))]
     public Skin Skin { get; set; }
 
-    /// <summary>Số giờ con vật đã sống, chỉ tính lúc chương trình đang mở.</summary>
+    /// <summary>Số giờ con vật đã sống, chỉ tính lúc nó đang có mặt.</summary>
     public double Hours { get; set; }
 
-    /// <summary>Cỡ lúc mới nở, 1 là cỡ chuẩn. Đổi trong menu, hoặc sửa thẳng trong save.json.</summary>
-    public double StartSize { get; set; } = 0.45;
+    /// <summary>Màu người dùng chọn, dạng 0xRRGGBB; null là màu gốc.</summary>
+    public int? SnakeColor { get; set; }
 
-    [JsonIgnore] public float Size => Growth.SizeAt(Hours, StartSize);
+    [JsonConverter(typeof(JsonStringEnumConverter<Pattern>))]
+    public Pattern Pattern { get; set; }
 
-    // Để cạnh file exe, nên chép cả thư mục sang chỗ khác là mang theo được con vật.
+    /// <summary>Số lần đã được cho ăn; mỗi bữa làm con vật lớn nhanh thêm một chút.</summary>
+    public int Meals { get; set; }
+
+    /// <summary>Số giờ cộng thêm hay bớt đi vì các bữa không phải cỡ vừa.</summary>
+    public double Bonus { get; set; }
+
+    /// <summary>Ăn xong một icon cỡ này.</summary>
+    public void Ate(float icon)
+    {
+        Meals++;
+        Bonus += Config.MealHours * (Growth.Worth(icon) - 1);
+    }
+
+    [JsonIgnore] public double Grown => Math.Max(0, Hours + Meals * Config.MealHours + Bonus);
+    [JsonIgnore] public float Size => Growth.SizeAt(Grown);
+
+    internal bool Valid
+    {
+        get
+        {
+            if (!double.IsFinite(Hours) || !double.IsFinite(Bonus) || Hours < 0 || Meals < 0) return false;
+            if (SnakeColor is < 0 or > 0xFFFFFF) SnakeColor = null;
+            if (!Enum.IsDefined(Pattern)) Pattern = default;
+            return true;
+        }
+    }
+}
+
+/// <summary>Cả đàn rắn và những gì cần nhớ giữa các lần mở.</summary>
+public sealed class Nest
+{
+    public const int Most = 1; // nuôi nhiều nhất chừng này con; danh sách bên dưới để dành cho lúc có thêm loài khác
+
+    /// <summary>Mọi con từng nuôi, kể cả những con đang vắng mặt vì đã giảm số lượng.</summary>
+    public List<PetState> Snakes { get; set; } = [];
+
+    /// <summary>Số con đang có mặt, tính từ đầu danh sách.</summary>
+    public int Count { get; set; } = 1;
+
+    /// <summary>Cả đàn đang được cho ngủ ở góc màn hình.</summary>
+    public bool Resting { get; set; }
+
+    /// <summary>Đã được chỉ cách mở lại cửa sổ chính.</summary>
+    public bool Introduced { get; set; }
+
+    /// <summary>Con thứ i; chưa có thì là con mới nở, mỗi con một màu và một vân cho dễ phân biệt.</summary>
+    public PetState Get(int i)
+    {
+        while (Snakes.Count <= i)
+        {
+            int n = Snakes.Count;
+            Snakes.Add(new PetState { SnakeColor = n == 0 ? null : Colors[(n - 1) % Colors.Length], Pattern = (Pattern)(n % Enum.GetValues<Pattern>().Length) });
+        }
+        return Snakes[i];
+    }
+
+    static readonly int[] Colors = [0x3F78D0, 0xE39A32, 0x8A5CC8, 0xCF4636, 0x2FA39A, 0xD65A8C, 0x5B5F66];
+
+    // Để cạnh file exe, nên chép cả thư mục sang chỗ khác là mang theo được cả đàn.
     static string FilePath => Path.Combine(AppContext.BaseDirectory, "save.json");
     static string BackupPath => FilePath + ".bak";
+    static string OldPath => Path.Combine(AppContext.BaseDirectory, "save.old.json"); // bản lưu từ thời chỉ nuôi một con
 
-    public static PetState Load() => Read(FilePath) ?? Read(BackupPath) ?? new PetState();
+    public static Nest Load() => Read(FilePath) ?? Read(BackupPath) ?? new Nest();
 
-    static PetState? Read(string path)
+    static Nest? Read(string path)
     {
         try
         {
-            var s = JsonSerializer.Deserialize<PetState>(File.ReadAllText(path));
-            if (s == null || !double.IsFinite(s.Hours) || s.Hours < 0 || !Enum.IsDefined(s.Skin)) return null;
-            s.StartSize = Math.Clamp(s.StartSize, 0.3, Growth.Adult);
-            return s;
+            string text = File.ReadAllText(path);
+            var nest = JsonSerializer.Deserialize<Nest>(text);
+            if (nest == null) return null;
+            if (!text.Contains("\"Snakes\""))
+            {
+                // Bản lưu cũ chỉ có một con, ghi thẳng ở ngoài: đưa nó vào làm con đầu đàn.
+                if (JsonSerializer.Deserialize<PetState>(text) is not { } only) return null;
+                nest.Snakes = [only];
+                nest.Count = 1;
+                if (only.Valid && !File.Exists(OldPath)) File.Copy(path, OldPath);
+            }
+            if (nest.Snakes is null || nest.Snakes.Any(s => s is not { Valid: true })) return null;
+            nest.Count = Math.Clamp(nest.Count, 1, Most);
+            return nest;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return null; }
     }
@@ -55,11 +129,18 @@ public sealed class PetState
 /// <summary>Tốc độ lớn: lúc đầu nhanh, về sau chậm dần rồi dừng ở cỡ tối đa.</summary>
 public static class Growth
 {
-    public const double Adult = 1.8; // cỡ tối đa
-    const double Pace = 25; // số giờ để đi được khoảng 63% quãng đường từ bé tới tối đa
+    /// <summary>Icon cỡ này đáng giá mấy bữa: nhỏ (32) được 0,67, vừa (48) được 1, lớn (96) được 2.</summary>
+    public static double Worth(float icon) => Math.Clamp(icon / 48, 0.5, 3);
 
     /// <summary>Mức trưởng thành từ 0 tới 1.</summary>
-    public static double Maturity(double hours) => 1 - Math.Exp(-hours / Pace);
+    public static double Maturity(double hours) => 1 - Math.Exp(-hours / Config.GrowHours);
 
-    public static float SizeAt(double hours, double start) => (float)(start + (Adult - start) * Maturity(hours));
+    public static float SizeAt(double hours) => (float)(Config.NewbornSize + (Config.AdultSize - Config.NewbornSize) * Maturity(hours));
+}
+
+/// <summary>Sức ăn.</summary>
+public static class Appetite
+{
+    /// <summary>Con vật lớn cỡ này (0..1) thì ăn mấy icon là no.</summary>
+    public static int IconsAt(double maturity) => maturity >= Config.ThirdAt ? Config.MostIcons : maturity >= Config.SecondAt ? Math.Min(2, Config.MostIcons) : 1;
 }

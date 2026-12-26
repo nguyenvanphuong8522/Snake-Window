@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 
 namespace SnakePet;
 
-/// <summary>Đọc vị trí các cửa sổ đang mở trên Windows và dựng thành World.</summary>
+/// <summary>Đọc vị trí các cửa sổ đang mở trên Windows và dựng thành World. Cửa sổ của các con rắn tự được bỏ qua nhờ kiểu WS_EX_TOOLWINDOW.</summary>
 static unsafe class DesktopScanner
 {
     static readonly List<nint> Found = new(256);
@@ -14,7 +14,7 @@ static unsafe class DesktopScanner
         return 1;
     }
 
-    public static void Scan(World world, nint self, float clearance)
+    public static void Scan(World world)
     {
         world.Clear();
         foreach (var screen in Screen.AllScreens)
@@ -26,10 +26,8 @@ static unsafe class DesktopScanner
         Found.Clear();
         Native.EnumWindows(&OnWindow, 0); // Windows trả về theo thứ tự từ trên xuống
         foreach (var hwnd in Found)
-            if (hwnd != self && TryGetAppWindow(hwnd, out var box))
+            if (TryGetAppWindow(hwnd, out var box))
                 world.AddWindow(hwnd, box);
-
-        world.Build(clearance);
     }
 
     static bool TryGetAppWindow(nint h, out Box box)

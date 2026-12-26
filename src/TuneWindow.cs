@@ -1,0 +1,293 @@
+#if TUNE // chỉ có khi chạy "dotnet run -c Tune"; bản phát hành không chứa gì trong file này
+using System.Globalization;
+using System.Numerics;
+using System.Reflection;
+using System.Text.RegularExpressions;
+
+namespace SnakePet;
+
+/// <summary>Bảng kéo thử các số trong Config ngay lúc con vật đang chạy, rồi ghi số vừa ý vào mã nguồn.</summary>
+sealed class TuneWindow : Form
+{
+    sealed class Row(FieldInfo field, TuneAttribute info)
+    {
+        public readonly FieldInfo Field = field;
+        public readonly TuneAttribute Info = info;
+        public double Written = Convert.ToDouble(field.GetValue(null)); // số đang nằm trong mã nguồn
+        public Label Name = null!;
+        public TrackBar Bar = null!;
+        public NumericUpDown Box = null!;
+        public double Value
+        {
+            get => Convert.ToDouble(Field.GetValue(null));
+            set => Field.SetValue(null, Convert.ChangeType(Math.Round(value, 4), Field.FieldType));
+        }
+        public bool Changed => Math.Abs(Value - Written) > 1e-4;
+    }
+
+    // Số sau không được nhỏ hơn số trước cộng thêm chừng này, không thì động tác bị đứt đoạn.
+    static readonly (string Before, string After, double Gap)[] Order =
+    [
+        (nameof(Config.NewbornSize), nameof(Config.AdultSize), 0), (nameof(Config.SecondAt), nameof(Config.ThirdAt), 0),
+        (nameof(Config.ContactAt), nameof(Config.RiseAt), 0), (nameof(Config.ContactAt), nameof(Config.SwallowAt), 0.5), (nameof(Config.SwallowAt), nameof(Config.BiteTime), 0.4),
+    ];
+    static readonly string[] Sizing = [nameof(Config.NewbornSize), nameof(Config.AdultSize), nameof(Config.GrowHours), nameof(Config.MealHours)];
+
+    readonly Keeper _keeper;
+    readonly List<Row> _rows = [];
+    readonly Label _say;
+    readonly Button _write;
+    readonly TrackBar _age;
+    readonly Label _ageName;
+    readonly float _k;
+    bool _filling;
+
+    int Px(float x) => (int)MathF.Round(x * _k);
+
+    public TuneWindow(Keeper keeper, Icon icon)
+    {
+        _keeper = keeper;
+        _k = DeviceDpi / 96f;
+        AutoScaleMode = AutoScaleMode.None;
+        Icon = icon;
+        Text = "Bảng chỉnh số";
+        Font = new Font("Segoe UI", 9f);
+        BackColor = Color.White;
+        MaximizeBox = false;
+        FormBorderStyle = FormBorderStyle.FixedSingle;
+        StartPosition = FormStartPosition.Manual;
+        var area = Screen.PrimaryScreen!.WorkingArea;
+        ClientSize = new Size(Px(470), Math.Min(Px(860), area.Height - Px(60)));
+        Location = new Point(area.Left + Px(12), area.Top + Px(12));
+
+        var foot = new Panel { Dock = DockStyle.Bottom, Height = Px(136), BackColor = Color.FromArgb(244, 246, 242) };
+        var list = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
+        Controls.Add(list);
+        Controls.Add(foot);
+
+        int y = Px(8);
+        string group = "";
+        var bold = new Font(Font, FontStyle.Bold);
+        foreach (var field in typeof(Config).GetFields(BindingFlags.Public | BindingFlags.Static))
+        {
+            if (field.GetCustomAttribute<TuneAttribute>() is not { } info) continue;
+            if (info.Group != group)
+            {
+                group = info.Group;
+                list.Controls.Add(new Label { Text = group, Font = bold, ForeColor = Color.FromArgb(60, 140, 80), Bounds = new Rectangle(Px(12), y + Px(4), Px(420), Px(20)) });
+                y += Px(28);
+            }
+            var row = new Row(field, info);
+            row.Name = new Label { Text = info.Name, TextAlign = ContentAlignment.MiddleLeft, Bounds = new Rectangle(Px(12), y, Px(190), Px(24)) };
+            row.Bar = new TrackBar
+            {
+                AutoSize = false, TickStyle = TickStyle.None, Bounds = new Rectangle(Px(202), y, Px(166), Px(24)), AccessibleName = info.Name,
+                Minimum = 0, Maximum = (int)Math.Round((info.Max - info.Min) / info.Step),
+            };
+            row.Box = new NumericUpDown
+            {
+                Bounds = new Rectangle(Px(372), y, Px(70), Px(24)), TextAlign = HorizontalAlignment.Right, AccessibleName = info.Name + " (số)",
+                DecimalPlaces = info.Step >= 1 ? 0 : 2, Increment = (decimal)info.Step, Minimum = (decimal)info.Min, Maximum = (decimal)info.Max,
+            };
+            row.Bar.ValueChanged += (_, _) => Take(row, info.Min + row.Bar.Value * info.Step);
+            row.Box.ValueChanged += (_, _) => Take(row, (double)row.Box.Value);
+            row.Bar.MouseWheel += (_, e) => ((HandledMouseEventArgs)e).Handled = true; // lăn chuột là để cuộn bảng, đừng đổi số
+            row.Box.MouseWheel += (_, e) => ((HandledMouseEventArgs)e).Handled = true;
+            list.Controls.AddRange([row.Name, row.Bar, row.Box]);
+            _rows.Add(row);
+            y += Px(27);
+        }
+        list.Controls.Add(new Label { Bounds = new Rectangle(0, y, 1, Px(8)) });
+
+        _ageName = new Label { TextAlign = ContentAlignment.MiddleLeft, Bounds = new Rectangle(Px(12), Px(8), Px(190), Px(24)) };
+        _age = new TrackBar { AutoSize = false, TickStyle = TickStyle.None, Minimum = 0, Maximum = 99, Bounds = new Rectangle(Px(202), Px(8), Px(240), Px(24)), AccessibleName = "Rắn thử lớn được" };
+        _age.ValueChanged += (_, _) => { if (!_filling) { _keeper.Chosen.Mature(_age.Value / 100.0); ShowAge(); } };
+        foot.Controls.AddRange([_ageName, _age]);
+
+        int x = Px(12);
+        Button Add(string text, int width, int top, Action act)
+        {
+            var b = new Button { Text = text, Bounds = new Rectangle(x, Px(top), Px(width), Px(28)), FlatStyle = FlatStyle.System };
+            b.Click += (_, _) => act();
+            foot.Controls.Add(b);
+            x += Px(width + 6);
+            return b;
+        }
+        foreach (var (name, size) in new[] { ("Ăn icon nhỏ", 32), ("Ăn icon vừa", 48), ("Ăn icon to", 96) }) Add(name, 100, 38, () => Taste(size));
+        Add("Tiêu hết ngay", 106, 38, () => { _keeper.Chosen.Snake.Digest(100000); Say("Bụng đã rỗng."); });
+        x = Px(12);
+        Add("Về số trong mã nguồn", 160, 72, Undo);
+        _write = Add("Ghi vào mã nguồn", 160, 72, Write);
+        _say = new Label { Bounds = new Rectangle(Px(12), Px(106), Px(446), Px(24)), ForeColor = Color.FromArgb(112, 122, 110), Text = "Kéo là đổi ngay. Rắn ở đây là rắn thử, không đụng tới rắn bạn đang nuôi." };
+        foot.Controls.Add(_say);
+        Fill();
+    }
+
+    void Say(string text) => _say.Text = text;
+
+    void Taste(int size) => Say(_keeper.Chosen.Taste(size) ? "Đang ăn icon giả, icon ngoài desktop không bị đụng tới." : "Đang ăn dở hoặc no rồi. Bấm \"Tiêu hết ngay\" rồi thử lại.");
+
+    void Take(Row row, double value)
+    {
+        if (_filling) return;
+        row.Value = Math.Clamp(value, row.Info.Min, row.Info.Max);
+        KeepOrder(row.Field.Name);
+        if (Sizing.Contains(row.Field.Name)) _keeper.Chosen.Refit();
+        _keeper.Wake();
+        Fill();
+    }
+
+    /// <summary>Số vừa kéo được giữ nguyên, các số liên quan nhích theo cho đúng thứ tự.</summary>
+    void KeepOrder(string moved)
+    {
+        Row Of(string name) => _rows.First(r => r.Field.Name == name);
+        for (int i = Order.Length - 1; i >= 0; i--) // lùi: số sau bị kéo xuống thì đẩy số trước xuống theo
+        {
+            var (a, b) = (Of(Order[i].Before), Of(Order[i].After));
+            if (b.Value >= a.Value + Order[i].Gap - 1e-6 || a.Field.Name == moved) continue;
+            a.Value = Math.Max(a.Info.Min, b.Value - Order[i].Gap);
+        }
+        foreach (var (before, after, gap) in Order) // tiến: còn thiếu thì đẩy số sau lên
+        {
+            var (a, b) = (Of(before), Of(after));
+            if (b.Value < a.Value + gap - 1e-6) b.Value = Math.Min(b.Info.Max, a.Value + gap);
+        }
+    }
+
+    /// <summary>Đưa số đang dùng lên các thanh kéo; số khác với mã nguồn thì tô cam.</summary>
+    void Fill()
+    {
+        _filling = true;
+        foreach (var r in _rows)
+        {
+            r.Bar.Value = Math.Clamp((int)Math.Round((r.Value - r.Info.Min) / r.Info.Step), 0, r.Bar.Maximum);
+            r.Box.Value = Math.Clamp((decimal)r.Value, r.Box.Minimum, r.Box.Maximum);
+            r.Name.ForeColor = r.Changed ? Color.FromArgb(214, 110, 20) : Color.FromArgb(38, 48, 38);
+        }
+        int changed = _rows.Count(r => r.Changed);
+        _write.Enabled = changed > 0;
+        _write.Text = changed > 0 ? $"Ghi {changed} số vào mã" : "Ghi vào mã nguồn";
+        _filling = false;
+        ShowAge();
+    }
+
+    void ShowAge()
+    {
+        _filling = true;
+        double grown = Growth.Maturity(_keeper.Chosen.State.Grown);
+        _age.Value = Math.Clamp((int)Math.Round(grown * 100), 0, 99);
+        _ageName.Text = $"Rắn thử lớn được {grown:P0}";
+        _filling = false;
+    }
+
+    void Undo()
+    {
+        foreach (var r in _rows) r.Value = r.Written;
+        _keeper.Chosen.Refit();
+        Fill();
+        Say("Đã về các số trong mã nguồn.");
+    }
+
+    static string Source => Assembly.GetExecutingAssembly().GetCustomAttributes<AssemblyMetadataAttribute>().First(a => a.Key == "Config").Value!;
+
+    void Write()
+    {
+        try
+        {
+            string text = File.ReadAllText(Source);
+            var changed = _rows.Where(r => r.Changed).ToList();
+            foreach (var r in changed)
+            {
+                var line = new Regex($@"(\b{r.Field.Name}\s*=\s*)[-\d.]+f?(\s*;)");
+                if (line.Count(text) != 1) { Say($"Không thấy dòng {r.Field.Name} trong Config.cs, chưa ghi gì."); return; }
+                string number = r.Value.ToString("0.####", CultureInfo.InvariantCulture) + (r.Field.FieldType == typeof(float) ? "f" : "");
+                text = line.Replace(text, m => m.Groups[1].Value + number + m.Groups[2].Value);
+            }
+            File.WriteAllText(Source, text);
+            foreach (var r in changed) r.Written = r.Value;
+            Fill();
+            Say($"Đã ghi {changed.Count} số vào src\\Config.cs. Build lại bộ cài là có hiệu lực.");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Say("Không ghi được: " + e.Message); }
+    }
+
+    /// <summary>Sắp thoát mà còn số chưa ghi thì hỏi trước khi bỏ.</summary>
+    public void AskToKeep()
+    {
+        if (_rows.Any(r => r.Changed) && MessageBox.Show("Có số đã đổi mà chưa ghi vào mã nguồn. Ghi lại luôn không?", Text, MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes) Write();
+    }
+
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        if (e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); } // mở lại ở menu của icon khay
+        base.OnFormClosing(e);
+    }
+
+    protected override void OnActivated(EventArgs e)
+    {
+        base.OnActivated(e);
+        ShowAge();
+    }
+}
+
+sealed partial class Keeper
+{
+    TuneWindow? _tuner;
+
+    void ShowTuner()
+    {
+        _tuner ??= new TuneWindow(this, _icon);
+        _tuner.Show();
+        _tuner.Activate();
+    }
+}
+
+sealed unsafe partial class PetWindow
+{
+    /// <summary>Cho ăn một icon vẽ tạm. Không giấu icon nào ngoài desktop, cũng không tính là một bữa.</summary>
+    public bool Taste(float size)
+    {
+        if (!Snake.Feed(Snake.Nodes[6], size)) return false;
+        var picture = new Bitmap(128, 128);
+        using (var g = Graphics.FromImage(picture))
+        {
+            g.FillRectangle(Brushes.White, 20, 6, 88, 116);
+            g.DrawRectangle(Pens.Gray, 20, 6, 88, 116);
+            for (int i = 0; i < 6; i++) g.FillRectangle(Brushes.SteelBlue, 34, 24 + i * 15, 60, 6);
+        }
+        _painter.Food?.Dispose();
+        _painter.Food = picture;
+        _swallowed = true;
+        _keeper.Wake();
+        return true;
+    }
+
+    /// <summary>Cho con vật lớn tới mức này, 0..1.</summary>
+    public void Mature(double grown)
+    {
+        (State.Meals, State.Bonus) = (0, 0);
+        State.Hours = -Math.Log(1 - Math.Clamp(grown, 0, 0.99)) * Config.GrowHours;
+        Refit();
+    }
+
+    /// <summary>Đổi cỡ ngay cho dễ so; bình thường thì nó lớn từ từ và không bao giờ bé lại.</summary>
+    public void Refit()
+    {
+        Snake.Grow(State.Size, (float)Growth.Maturity(State.Grown));
+        if (Math.Abs(State.Size / Snake.Size - 1) > 0.01f) Snake.Resize(State.Size);
+        _keeper.Wake();
+    }
+}
+
+public sealed partial class Snake
+{
+    public float Size => _size;
+
+    public void Resize(float size)
+    {
+        var at = _pos[0];
+        SetSize(size);
+        Drop(at - new Vector2(0, 40 * _scale));
+    }
+}
+#endif

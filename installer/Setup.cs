@@ -63,7 +63,7 @@ namespace SnakeSetup
     sealed class Installer
     {
         const string UninstallRoot = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\";
-        static readonly string[] DataFiles = { "save.json", "save.json.bak" };
+        static readonly string[] DataFiles = { "save.json", "save.json.bak", "save.old.json" };
 
         // Chỗ này không cần quyền admin, và con vật ghi được file lưu ngay cạnh exe.
         public string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Programs\SnakeWindow");
@@ -72,7 +72,9 @@ namespace SnakeSetup
 
         string Exe { get { return Path.Combine(Dir, "Snake.exe"); } }
         string Uninstaller { get { return Path.Combine(Dir, "Uninstall.exe"); } }
-        string Shortcut { get { return Path.Combine(Desktop, "Snake Window.lnk"); } }
+        public const string AppName = "Nuôi rắn";
+        string Shortcut { get { return Path.Combine(Desktop, AppName + ".lnk"); } }
+        string OldShortcut { get { return Path.Combine(Desktop, "Snake Window.lnk"); } } // tên cho tới bản 1.5
         static string Self { get { return Assembly.GetExecutingAssembly().Location; } }
 
         public static string NewVersion { get { return Assembly.GetExecutingAssembly().GetName().Version.ToString(3); } }
@@ -117,6 +119,7 @@ namespace SnakeSetup
             if (!SamePath(Self, Uninstaller)) Retry(() => File.Copy(Self, Uninstaller, true));
             Directory.CreateDirectory(Desktop);
             ShellLink.Create(Shortcut, Exe, Dir, "Con vật nuôi bò trên màn hình");
+            ShellLink.Remove(OldShortcut);
             Register();
         }
 
@@ -129,7 +132,8 @@ namespace SnakeSetup
         {
             CloseRunning();
             Retry(() => File.Delete(Exe));
-            if (File.Exists(Shortcut)) File.Delete(Shortcut);
+            ShellLink.Remove(Shortcut);
+            ShellLink.Remove(OldShortcut);
             Registry.CurrentUser.DeleteSubKeyTree(UninstallRoot + Key, false);
             if (purge) foreach (string f in DataFiles) File.Delete(Path.Combine(Dir, f));
 
@@ -225,9 +229,9 @@ namespace SnakeSetup
             using (var k = Registry.CurrentUser.CreateSubKey(UninstallRoot + Key))
             {
                 string remove = "\"" + Uninstaller + "\" /uninstall";
-                k.SetValue("DisplayName", "Snake Window");
+                k.SetValue("DisplayName", AppName);
                 k.SetValue("DisplayVersion", NewVersion);
-                k.SetValue("Publisher", "Snake Window");
+                k.SetValue("Publisher", AppName);
                 k.SetValue("DisplayIcon", Exe);
                 k.SetValue("InstallLocation", Dir);
                 k.SetValue("UninstallString", remove);
@@ -271,13 +275,13 @@ namespace SnakeSetup
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = MinimizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
-            Text = uninstall ? "Gỡ Snake Window" : "Cài đặt Snake Window";
+            Text = (uninstall ? "Gỡ " : "Cài đặt ") + Installer.AppName;
             Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
 
             var picture = new PictureBox { Bounds = new Rectangle(20, 22, 64, 64), SizeMode = PictureBoxSizeMode.Zoom };
             using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("app.ico"))
             using (var icon = new Icon(s, 64, 64)) picture.Image = icon.ToBitmap();
-            var title = new Label { Bounds = new Rectangle(98, 18, 326, 30), Font = new Font("Segoe UI Semibold", 13f), Text = "Snake Window " + Installer.NewVersion };
+            var title = new Label { Bounds = new Rectangle(98, 18, 326, 30), Font = new Font("Segoe UI Semibold", 13f), Text = Installer.AppName + " " + Installer.NewVersion };
             _text = new Label { Bounds = new Rectangle(99, 50, 325, 64) };
             _check = new CheckBox { Bounds = new Rectangle(102, 118, 322, 24) };
             _bar = new ProgressBar { Bounds = new Rectangle(102, 122, 318, 14), Style = ProgressBarStyle.Marquee, Visible = false };
@@ -296,16 +300,16 @@ namespace SnakeSetup
             string old = setup.OldVersion;
             if (uninstall)
             {
-                title.Text = "Gỡ Snake Window";
+                title.Text = "Gỡ " + Installer.AppName;
                 _text.Text = "Chương trình và shortcut trên desktop sẽ bị xóa.\nDữ liệu nuôi được giữ lại cho lần cài sau.";
-                _check.Text = "Xóa luôn dữ liệu nuôi (tuổi, skin)";
+                _check.Text = "Xóa luôn dữ liệu nuôi (tuổi, màu, số rắn)";
                 _go.Text = "Gỡ cài đặt";
             }
             else
             {
                 _text.Text = old == null
                     ? "Chưa có bản nào trên máy.\nBấm Cài đặt để cài và tạo shortcut trên desktop."
-                    : "Đang có bản " + old + ". Bản cũ sẽ được gỡ và thay bằng bản " + Installer.NewVersion + ".\nTuổi, kích cỡ và skin của con vật vẫn giữ nguyên.";
+                    : "Đang có bản " + old + ". Bản cũ sẽ được gỡ và thay bằng bản " + Installer.NewVersion + ".\nCả đàn rắn vẫn giữ nguyên.";
                 _check.Text = "Mở ngay sau khi cài";
                 _check.Checked = start;
                 _go.Text = old == null ? "Cài đặt" : "Cập nhật";
@@ -344,7 +348,7 @@ namespace SnakeSetup
             _cancel.Visible = false;
             _go.Left = _cancel.Right - _go.Width;
             _go.Text = "Xong";
-            _text.Text = !_uninstall ? "Đã cài xong. Shortcut \"Snake Window\" nằm trên desktop."
+            _text.Text = !_uninstall ? "Đã cài xong. Shortcut \"" + Installer.AppName + "\" nằm trên desktop."
                 : check ? "Đã gỡ xong, kể cả dữ liệu nuôi." : "Đã gỡ xong. Dữ liệu nuôi vẫn được giữ lại.";
         }
 
@@ -371,6 +375,13 @@ namespace SnakeSetup
             }
             finally { Marshal.FinalReleaseComObject(link); }
             SHChangeNotify(0x2, 0x5, path, IntPtr.Zero); // để desktop hiện ngay
+        }
+
+        public static void Remove(string path)
+        {
+            if (!File.Exists(path)) return;
+            File.Delete(path);
+            SHChangeNotify(0x4, 0x5, path, IntPtr.Zero);
         }
 
         [DllImport("shell32", CharSet = CharSet.Unicode)] static extern void SHChangeNotify(int e, int flags, string a, IntPtr b);

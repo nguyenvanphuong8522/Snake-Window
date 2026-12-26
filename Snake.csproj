@@ -1,14 +1,17 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
+    <Configurations>Debug;Release;Tune</Configurations>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <RootNamespace>SnakePet</RootNamespace>
     <AssemblyName>Snake</AssemblyName>
-    <Product>Snake Window</Product>
-    <Version>1.1.0</Version>
+    <Product>Nuôi rắn</Product>
+    <AssemblyTitle>Nuôi rắn</AssemblyTitle>
+    <Version>1.11.0</Version>
+    <NoWarn>$(NoWarn);WFO1000</NoWarn> <!-- không dùng trình thiết kế giao diện -->
     <ApplicationIcon>app.ico</ApplicationIcon>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -17,6 +20,15 @@
     <InvariantGlobalization>true</InvariantGlobalization>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
+
+  <!-- Bản riêng của người làm game: "dotnet run -c Tune" mở thêm bảng chỉnh số. Bộ cài luôn build bằng Release nên không có bảng này. -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Tune'">
+    <DefineConstants>$(DefineConstants);TUNE</DefineConstants>
+    <Optimize>true</Optimize>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(Configuration)' == 'Tune'">
+    <AssemblyMetadata Include="Config" Value="$(MSBuildProjectDirectory)\src\Config.cs" />
+  </ItemGroup>
 
   <ItemGroup>
     <Compile Remove="installer/**" />

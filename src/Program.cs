@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+
 namespace SnakePet;
 
 static class Program
@@ -6,9 +8,26 @@ static class Program
     static void Main()
     {
         using var single = new Mutex(true, "SnakePet.SingleInstance", out bool first);
-        if (!first) return; // chỉ cho một con rắn chạy
+        using var show = new EventWaitHandle(false, EventResetMode.AutoReset, "SnakePet.Show");
+        if (!first)
+        {
+#if TUNE
+            MessageBox.Show("Con rắn đang nuôi vẫn đang chạy. Bấm Thoát hẳn ở cửa sổ của nó rồi mở lại bảng chỉnh.", "Bảng chỉnh số");
+            return;
+#else
+            // Chỉ chạy một chương trình: mở lần nữa thì hiện cửa sổ của đàn đang chạy.
+            AllowSetForegroundWindow(-1);
+            show.Set();
+            return;
+#endif
+        }
 
         ApplicationConfiguration.Initialize();
-        Application.Run(new PetWindow());
+        var keeper = new Keeper();
+        var wait = ThreadPool.RegisterWaitForSingleObject(show, (_, _) => keeper.AskForPanel(), null, -1, false);
+        Application.Run(keeper);
+        wait.Unregister(null);
     }
+
+    [DllImport("user32")] static extern int AllowSetForegroundWindow(int process);
 }

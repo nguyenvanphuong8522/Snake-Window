@@ -8,25 +8,28 @@ public enum Mode
     Falling,  // rơi tự do
     Leaping,  // đầu bay theo quỹ đạo tới chỗ đáp
     Held,     // đang bị chuột nắm
+    Eating,   // đang cuốn quanh mồi và nuốt
 }
 
 /// <summary>
 /// Mô phỏng con rắn. Khi bò, đầu để lại một "vệt" các điểm bám gắn vào cửa sổ, thân đi đúng theo vệt đó.
 /// Phần thân không có chỗ bám là một sợi dây vật lý chịu trọng lực.
 /// </summary>
-public sealed class Snake
+public sealed partial class Snake
 {
     public const int Count = 41;
-    public const float Neck = 0.6f;       // cổ rắn, so với bán kính chỗ to nhất
+    public const float Neck = 0.78f;      // cổ rắn, so với bán kính chỗ to nhất
     public const float WormSegment = 3.4f; // số đốt mô phỏng trong một khoang thân sâu
     const float TrailStep = 2f;
+    const float MaxSpeed = 3200;
 
+    // Lift là độ nâng lên để thân đè qua chính nó sau khi quay đầu; phần bị đè nằm trên vệt ở phía sau, cách Back.
     /// <summary>Điểm bám, lưu theo góc gần nhất của cửa sổ để đi theo khi cửa sổ di chuyển hay đổi cỡ.</summary>
-    readonly record struct Anchor(long Owner, bool Right, bool Bottom, Vector2 Offset, Vector2 Normal, float Lift);
+    readonly record struct Anchor(long Owner, bool Right, bool Bottom, Vector2 Offset, Vector2 Normal, float Lift, float Back, bool Behind = false);
 
     // Thông số theo pixel, đã nhân với tỉ lệ màn hình.
-    readonly float _scale, _gravity;
-    float _size, _wantSize, _spacing, _radius, _crawlSpeed, _waveLength; // thay đổi khi con vật lớn lên
+    readonly float _scale;
+    float _size, _wantSize, _spacing, _radius, _waveLength; // thay đổi khi con vật lớn lên
     readonly Random _rng;
 
     readonly Vector2[] _pos = new Vector2[Count], _prev = new Vector2[Count], _vel = new Vector2[Count];
@@ -47,44 +50,95 @@ public sealed class Snake
     long _owner;
     Side _side;
     int _dir = 1;
-    float _lift, _liftHold;
+    float _lift, _liftHold, _back;
     bool _bridging;
 
     float _speed, _pause, _nextPause, _nextLeap, _crouch, _fallTime, _ghost, _time;
 
 
+    // Dáng thân khi bám: mỗi đốt cách đầu bao xa dọc theo mặt, và nhô lên khỏi mặt bao nhiêu
+    readonly float[] _along = new float[Count], _rise = new float[Count];
+
+    // Bước của sâu đo: chân trước bám, đuôi co lên sát đầu làm lưng cong thành vòng, rồi đuôi bám, đầu vươn tới.
+    const int ForeLegs = 5, Arch = 30; // số khúc phần chân trước, và phần lưng cong lên; còn lại là chân sau
+    enum Gait { Flat, Gather, Reach }
+    Gait _gait;
+    float _stride, _strideT, _gather, _ripple = 1;
+    double _strideFrom, _nextLook;
+    bool _reblend;
+
+    // Nghỉ: về góc dưới bên phải, bò theo một đường xoắn ốc cho tới khi cả thân cuộn tròn
+    bool _home, _coiling;  // muốn nghỉ; vệt bò đã có đường xoắn ốc
+    int _homeDir;          // đi về phía nào để tới chỗ cuộn
+    double _coilEnd;
+    float _soft;           // vừa rời vòng khoanh, các đốt còn sít nhau: 1 rồi giảm về 0, để thân giãn ra từ từ chứ không bung lên
+    readonly Vector2[] _coil = new Vector2[Count]; // chỗ nằm của từng đốt, tính từ chót đuôi
+    readonly float[] _coilRoll = new float[Count];  // rắn khoanh: lưng của từng đốt quay về đâu; âm là khúc đang vòng ra phía sau
+    readonly bool[] _behind = new bool[Count];
+
     // Cú nhảy
+    bool _tight; // đang nằm trên cửa sổ đã bị kéo lên sát mép trên màn hình
     Vector2 _leapFrom, _leapVel, _leapAim;
     float _leapT, _leapDuration, _leapApex;
     Anchor _leapTarget;
     Side _leapSide;
 
     int _heldNode;
-    Vector2 _heldAt;
+    Vector2 _heldAt, _hand, _handWas; // chỗ con trỏ, chỗ tay nắm trong bước này, và ở khung trước
+    Vector2 _handSpeed;               // vận tốc vung tay, đã làm mượt
+    bool _thrown;
+    float _dizzy, _spin; // còn choáng bao nhiêu giây; tay đang xoay nó được bao nhiêu radian
+    readonly HashSet<long> _passing = new(); // cửa sổ mà thân đang ở phía trước lúc bị ném, bay qua không vướng viền
 
     public Mode Mode { get; private set; } = Mode.Falling;
     public ReadOnlySpan<Vector2> Nodes => _pos;
     public ReadOnlySpan<float> Rolls => _roll;
+    /// <summary>Đốt nào đang nằm ở nửa sau của vòng khoanh, phải vẽ trước.</summary>
+    public ReadOnlySpan<bool> Behind => _behind;
     public Skin Skin { get; }
+    public float Age { get; private set; }      // mức trưởng thành 0..1, quyết định ngoại hình
     public float Scale => _scale;               // tỉ lệ của màn hình
     public float BodyScale => _scale * _size;    // tỉ lệ của thân, gồm cả mức lớn
     public float Radius => _radius;
     public float Spacing => _spacing;
     public float Time => _time;
+    /// <summary>Chỉ cho thời gian trôi, thân giữ nguyên dáng; dùng cho con mẫu trong cửa sổ chính.</summary>
+    public void Wait(float dt) => _time += dt;
     public bool Paused => Mode == Mode.Crawling && _pause > 0;
+    /// <summary>Đầu đang áp sát mặt mà nó bò, chứ không dựng lên hay lơ lửng.</summary>
+    public bool HeadDown => Mode == Mode.Crawling && !_coiling;
+
+    /// <summary>Đang choáng: mắt xoáy, sao bay quanh đầu, nằm yên một chỗ.</summary>
+    public bool Dizzy => _dizzy > 0;
 
     /// <summary>Đứng yên hoàn toàn, có thể giảm nhịp vẽ.</summary>
     public bool Resting => Paused && _speed < 1 && _anchored == Count && _pause > 0.1f;
+
+    /// <summary>Đã cuộn tròn xong và đang ngủ: không cử động gì cho tới khi được gọi dậy.</summary>
+    public bool Asleep => _home && _coiling && Mode == Mode.Crawling && _anchored == Count && _head >= _coilEnd - 0.05;
+
+    /// <summary>Chỗ ngủ cách góc phải bao xa, để cả đàn không nằm chồng lên nhau.</summary>
+    public float HomeShift { get; set; }
+
+    /// <summary>Bật thì về góc màn hình cuộn tròn lại ngủ, tắt thì dậy bò tiếp.</summary>
+    public void Rest(bool on)
+    {
+        _home = on;
+        _homeDir = 0;
+        _pause = _crouch = 0;
+    }
 
     public Snake(float scale, Vector2 start, Skin skin, float size, int? seed = null)
     {
         Skin = skin;
         _scale = scale;
         SetSize(size);
-        _gravity = 2200 * scale;
         _rng = seed is int s ? new Random(s) : new Random();
         Drop(start);
     }
+
+    float _gravity => Config.Gravity * _scale;
+    float _crawlSpeed => (Skin == Skin.Worm ? 65 : Config.CrawlSpeed) * _scale * MathF.Sqrt(_size); // con bé bò chậm hơn
 
     void SetSize(float size)
     {
@@ -93,15 +147,19 @@ public sealed class Snake
         _spacing = (worm ? 5.6f : 9) * BodyScale;
         _radius = (worm ? 7.6f : 6.5f) * BodyScale;
         _waveLength = (worm ? 66 : 108) * BodyScale;
-        _crawlSpeed = (worm ? 65 : 95) * _scale * MathF.Sqrt(size); // con bé bò chậm hơn
+        for (int i = 0; i < Count; i++) _along[i] = i * _spacing;
     }
 
     /// <summary>Đặt kích thước cần đạt tới; thân sẽ lớn dần lên trong lúc bò.</summary>
-    public void Grow(float size) => _wantSize = size;
+    public void Grow(float size, float age)
+    {
+        _wantSize = size;
+        Age = age;
+    }
 
     void ApplyGrowth()
     {
-        if (_wantSize < _size * 1.001f || Mode == Mode.Leaping) return;
+        if (_wantSize < _size * 1.001f || Mode is Mode.Leaping or Mode.Eating || _coiling) return; // đang cuộn thì đợi dậy rồi lớn
         float want = _wantSize, next = Math.Min(want, _size * 1.002f);
         if (Mode == Mode.Crawling)
         {
@@ -112,6 +170,9 @@ public sealed class Snake
             _head -= shift;
             _trailBase -= shift;
             _gripStart -= shift;
+            _strideFrom -= shift;
+            _nextLook -= shift;
+            _coilEnd -= shift;
         }
         SetSize(next);
         _wantSize = want;
@@ -122,6 +183,12 @@ public sealed class Snake
 
     /// <summary>Bán kính của đốt thứ i: đầu to, cổ thắt lại, bụng phình rồi thon dài về đuôi. i có thể lẻ.</summary>
     public float RadiusAt(float i)
+    {
+        // Bụng phình ở chỗ con mồi vừa nuốt, như con trăn.
+        return SlimAt(i) + SwellAt(i);
+    }
+
+    float SlimAt(float i)
     {
         float t = i / (Count - 1);
         if (Skin == Skin.Worm)
@@ -154,7 +221,8 @@ public sealed class Snake
     /// <summary>Đổi skin hoặc cỡ tại chỗ: thân mới nằm đúng theo dáng thân cũ rồi rơi.</summary>
     public Snake Remake(Skin skin, float size)
     {
-        var next = new Snake(_scale, _pos[0], skin, size);
+        var next = new Snake(_scale, _pos[0], skin, size) { Age = Age, _home = _home, _dizzy = _dizzy };
+        next._belly.AddRange(_belly);
         for (int i = 0; i < Count; i++)
         {
             float at = Math.Min(i * next._spacing / _spacing, Count - 1);
@@ -179,8 +247,11 @@ public sealed class Snake
 
     public void Grab(Vector2 at)
     {
+        if (Mode == Mode.Eating) return; // đang ăn thì đừng quấy
         HitTest(at, out _heldNode);
-        _heldAt = at;
+        _heldAt = _hand = _handWas = at;
+        _handSpeed = default;
+        _spin = 0;
         StartFalling();
         Mode = Mode.Held;
     }
@@ -191,6 +262,14 @@ public sealed class Snake
     {
         if (Mode != Mode.Held) return;
         StartFalling();
+
+        // Vung càng mạnh thì cả thân càng bay đều theo tay, để phần đuôi trễ hơn không ghì chỗ đang nắm lại.
+        float speed = _handSpeed.Length(), max = MaxSpeed * _scale;
+        var fly = speed > max ? _handSpeed * (max / speed) : _handSpeed;
+        float share = 0.9f * Math.Clamp((speed / _scale - 250) / 750, 0, 1);
+        for (int i = 0; i < Count; i++) _vel[i] = Vector2.Lerp(_vel[i], fly, share);
+        _thrown = speed > 600 * _scale;
+        if (speed > Config.DizzyThrow * _scale) _dizzy = Config.DizzySeconds;
     }
 
     float Range(float a, float b) => a + (float)_rng.NextDouble() * (b - a);
@@ -198,6 +277,7 @@ public sealed class Snake
 
     void StartFalling()
     {
+        if (_coiling || Mode == Mode.Eating) _soft = 1;
         Mode = Mode.Falling;
         _anchored = 0;
         _trail.Clear();
@@ -206,6 +286,11 @@ public sealed class Snake
         _crouch = 0;
         Array.Clear(_blend);
         Array.Clear(_contact);
+        _thrown = false;
+        _passing.Clear();
+        ResetStride();
+        _coiling = false;
+        _homeDir = 0;
     }
 
     // ------------------------------------------------------------------ vòng lặp chính
@@ -215,27 +300,84 @@ public sealed class Snake
         if (dt <= 0 || world.Screens.Count == 0) return;
         dt = Math.Min(dt, 0.05f);
         _time += dt;
+        if (Mode != Mode.Eating) JawAngle = _gape * 0.95f;
+        _gape += ((Begging && Mode != Mode.Eating ? 0.6f : 0) - _gape) * (1 - MathF.Exp(-dt / 0.06f));
         ApplyGrowth();
 
-        FollowWindows(dt, world);
+        FollowWindows(world);
+        FindPassing(world);
+        if (Mode == Mode.Held)
+        {
+            var was = _handSpeed;
+            _handSpeed += ((_heldAt - _handWas) / dt - _handSpeed) * (1 - MathF.Exp(-dt / 0.04f));
+            Swing(was, dt);
+        }
+        // Trên không thì chưa hết choáng, đáp xuống rồi mới tính giờ.
+        if (Mode == Mode.Eating) _dizzy = 0;
+        else if (Mode is Mode.Crawling or Mode.Held) _dizzy = Math.Max(0, _dizzy - dt);
 
         int n = Math.Max(1, (int)MathF.Ceiling(dt * 240));
         float h = dt / n;
-        for (int i = 0; i < n; i++) Substep(h, world);
+        for (int i = 0; i < n; i++)
+        {
+            // Rải đều quãng con trỏ vừa đi ra các bước nhỏ, thay vì nhảy một phát rồi đứng khựng.
+            _hand = Vector2.Lerp(_handWas, _heldAt, (i + 1f) / n);
+            Substep(h, world);
+        }
+        _handWas = _heldAt;
 
         UpdateRoll(dt);
         TrimTrail();
     }
 
+    /// <summary>Cộng dồn góc mà tay đổi hướng khi đang vung nhanh; xoay tròn hay lắc qua lắc lại đủ nhiều thì chóng mặt.</summary>
+    void Swing(Vector2 was, float dt)
+    {
+        _spin *= MathF.Exp(-dt / 0.6f);
+        float slow = 400 * _scale;
+        if (was.Length() > slow && _handSpeed.Length() > slow)
+            _spin += MathF.Abs(MathF.Atan2(was.X * _handSpeed.Y - was.Y * _handSpeed.X, Vector2.Dot(was, _handSpeed)));
+        if (_spin > Config.DizzySpins * MathF.Tau) _dizzy = Config.DizzySeconds;
+    }
+
+    /// <summary>Bị ném từ phía trước một cửa sổ thì cả thân bay qua cửa sổ đó, tới khi ra hẳn ngoài mới va chạm lại.</summary>
+    void FindPassing(World world)
+    {
+        if (_thrown)
+        {
+            _thrown = false;
+            foreach (var s in world.Solids) if (!s.IsScreen && Covers(s)) _passing.Add(s.Id);
+        }
+        else if (_passing.Count > 0) _passing.RemoveWhere(id => !world.TryGet(id, out var s) || !Covers(s));
+    }
+
+    bool Covers(in Solid s)
+    {
+        foreach (var p in _pos) if (s.Box.Contains(p)) return true;
+        return false;
+    }
+
     /// <summary>Lưng luôn quay ra xa mặt đang bám; phần đang rơi thì giữ nguyên theo khúc phía trước.</summary>
     void UpdateRoll(float dt)
     {
+        if (Mode == Mode.Eating) return;
         float rate = Math.Min(1, dt * 12);
         for (int i = 0; i < Count; i++)
         {
-            var forward = _pos[Math.Max(0, i - 1)] - _pos[Math.Min(Count - 1, i + 1)];
+            // Lưng sâu đo cong dựng đứng, nên lấy hướng của cả thân.
+            var forward = _gather > 0 ? _pos[0] - _pos[^1] : _pos[Math.Max(0, i - 1)] - _pos[Math.Min(Count - 1, i + 1)];
+            var on = i < _anchored ? AnchorAt(_head - _along[i]) : default;
+            _behind[i] = on.Behind;
+            if (i < _anchored && on.Normal == default && _coiling)
+            {
+                // Rắn khoanh thì theo từng chỗ trên vòng. Sâu cuộn bụng vào trong.
+                int node = Math.Clamp((int)((_coilEnd - _head + _along[i]) / _spacing + 0.5), 0, Count - 1);
+                float want = Skin == Skin.Worm ? _dir : _coilRoll[node];
+                _roll[i] += (want - _roll[i]) * Math.Min(1, dt * (Skin == Skin.Worm ? 4 : 8));
+                continue;
+            }
             Vector2 up;
-            if (i < _anchored) up = AnchorAt(_head - i * _spacing).Normal;
+            if (i < _anchored) up = AnchorAt(_head - _along[i]).Normal;
             else if (_contact[i] != 0) up = new Vector2(0, -1);
             else
             {
@@ -250,7 +392,7 @@ public sealed class Snake
     }
 
     /// <summary>Xử lý việc cửa sổ di chuyển, đóng lại hoặc bị che từ khung hình trước.</summary>
-    void FollowWindows(float dt, World world)
+    void FollowWindows(World world)
     {
         // Đốt thân đang nằm trên cửa sổ nào thì đi theo cửa sổ đó.
         for (int i = _anchored; i < Count; i++)
@@ -259,10 +401,9 @@ public sealed class Snake
             if (world.TryGet(_contact[i], out var s) && _lastBoxes.TryGetValue(_contact[i], out var old))
             {
                 var d = new Vector2(s.Box.L - old.L, s.Box.T - old.T);
-                if (d.Length() < 90) _pos[i] += d;
+                if (d.Length() < Tow(old, s.Box)) _pos[i] += d;
             }
         }
-        PushByWindows(world);
 
         if (Mode == Mode.Crawling)
         {
@@ -270,7 +411,16 @@ public sealed class Snake
             var a = AnchorAt(_head);
             bool shaken = false;
             if (a.Owner > 0 && world.TryGet(a.Owner, out var s) && _lastBoxes.TryGetValue(a.Owner, out var old))
-                shaken = (Corner(s.Box, a) - Corner(old, a)).Length() > Math.Max(90, 5000 * dt);
+            {
+                var move = Corner(s.Box, a) - Corner(old, a);
+                if (Math.Abs(move.X) > 90 && a.Normal == World.Normal(Side.Top) && Tow(old, s.Box) == 90)
+                {
+                    StayPut(old, s.Box); // vừa phóng to hay thu nhỏ: giữ nguyên chỗ nằm chứ không trượt theo góc
+                    a = AnchorAt(_head);
+                    move.X = 0;
+                }
+                shaken = move.Length() > Tow(old, s.Box);
+            }
             if (shaken || !Holds(a, world))
             {
                 StartFalling();
@@ -278,23 +428,66 @@ public sealed class Snake
             }
             else CheckGrip(world);
         }
+        PushByWindows(world);
+        _tight = Mode == Mode.Crawling && _owner > 0 && _side == Side.Top
+            && world.Find(_owner, _side, _pos[0].X, 40, out var on, true) && on.Tight;
+        if (_tight) { CancelStride(); _pause = _crouch = 0; }
 
         _lastBoxes.Clear();
         foreach (var seg in world.Segments)
             if (seg.Owner > 0 && world.TryGet(seg.Owner, out var s)) _lastBoxes[seg.Owner] = s.Box;
     }
 
-    /// <summary>Cửa sổ bị kéo quét vào phần thân đang ở ngoài nó thì đẩy thân đi theo.</summary>
+    /// <summary>Cửa sổ dời một phát bao xa thì con vật còn đi theo: kéo bằng chuột có thể rất nhanh, còn đổi cỡ đột ngột thì không.</summary>
+    static float Tow(Box old, Box now) =>
+        Math.Abs(old.Width - now.Width) < 2 && Math.Abs(old.Height - now.Height) < 2 ? 500 : 90;
+
+    /// <summary>Cửa sổ đổi cỡ đột ngột: ghi lại điểm bám ở cạnh trên theo góc mới, sao cho thân không dời ngang.</summary>
+    void StayPut(Box old, Box now)
+    {
+        int at = Math.Clamp((int)((_head - _trailBase) / TrailStep), 0, _trail.Count - 1);
+        for (int k = _trail.Count - 1; k >= 0; k--)
+        {
+            var a = _trail[k];
+            float x = Corner(old, a).X + a.Offset.X;
+            if (a.Owner == _owner && a.Normal == World.Normal(Side.Top) && x >= now.L && x <= now.R)
+            {
+                bool right = x - now.L > now.R - x;
+                _trail[k] = a with { Right = right, Offset = new Vector2(x - (right ? now.R : now.L), a.Offset.Y) };
+            }
+            else if (k > at) _trail.RemoveRange(k, _trail.Count - k);
+            else { _gripStart = Math.Max(_gripStart, _trailBase + (k + 1) * (double)TrailStep); break; }
+        }
+        _gripStart = Math.Min(_gripStart, _head);
+        CancelStride();
+    }
+
+    /// <summary>Cửa sổ quét qua phần thân đang ở ngoài nó thì hất thân ra trước cạnh đang tiến tới, dù nó đi nhanh cỡ nào.</summary>
     void PushByWindows(World world)
     {
-        if (Mode is Mode.Held or Mode.Leaping) return;
+        if (_home || Mode is Mode.Held or Mode.Leaping or Mode.Eating) return;
         foreach (var s in world.Solids)
         {
-            if (s.IsScreen || !_lastBoxes.TryGetValue(s.Id, out var old) || old == s.Box) continue;
-            var d = new Vector2(s.Box.L - old.L, s.Box.T - old.T);
-            if (d.Length() >= 90) continue;
+            if (s.IsScreen || _passing.Contains(s.Id) || !_lastBoxes.TryGetValue(s.Id, out var old) || old == s.Box) continue;
+            Box b = s.Box;
+            var d = new Vector2(b.L - old.L, b.T - old.T);
+            if (d.Length() >= Tow(old, b)) continue;
             for (int i = _anchored; i < Count; i++)
-                if (_contact[i] != s.Id && s.Box.Contains(_pos[i]) && !old.Contains(_pos[i])) _pos[i] += d;
+            {
+                var p = _pos[i];
+                float r = RadiusAt(i);
+                bool across = p.X > b.L && p.X < b.R, beside = p.Y > b.T && p.Y < b.B;
+                Vector2 to, edge;
+                if (across && p.Y <= old.T && p.Y > b.T - r) { edge = new(p.X, b.T); to = new(p.X, b.T - r); }
+                else if (across && p.Y >= old.B && p.Y < b.B + r) { edge = new(p.X, b.B); to = new(p.X, b.B + r); }
+                else if (beside && p.X <= old.L && p.X > b.L - r) { edge = new(b.L, p.Y); to = new(b.L - r, p.Y); }
+                else if (beside && p.X >= old.R && p.X < b.R + r) { edge = new(b.R, p.Y); to = new(b.R + r, p.Y); }
+                else continue;
+                if (!world.IsExposed(s.Id, edge)) continue;
+                _pos[i] = to;
+                var n = Vector2.Normalize(to - edge);
+                _vel[i] -= n * Math.Min(0, Vector2.Dot(_vel[i], n));
+            }
         }
     }
 
@@ -304,15 +497,26 @@ public sealed class Snake
         int at = Math.Clamp((int)((_head - _trailBase) / TrailStep), 0, _trail.Count - 1);
         // Đoạn đã vạch sẵn phía trước đầu cũng phải còn nguyên.
         for (int k = at + 1; k < _trail.Count; k++)
-            if (!Holds(_trail[k], world)) { StartFalling(); return; }
+        {
+            if (Holds(_trail[k], world)) continue;
+            // Sâu đo vạch đường khá xa: đoạn thẳng phía trước bị che thì chỉ bỏ đoạn đó.
+            bool straight = true;
+            for (int j = at; j < _trail.Count; j++) straight &= _trail[j].Owner == _owner && _trail[j].Normal == World.Normal(_side);
+            if (Skin != Skin.Worm || !straight) { StartFalling(); return; }
+            _trail.RemoveRange(k, _trail.Count - k);
+            CancelStride();
+            break;
+        }
 
         int lowest = Math.Max(0, (int)Math.Ceiling((_gripStart - _trailBase) / TrailStep));
-        var last = Center(_trail[at], _radius, world);
+        var last = Center(_trail[at], _radius + Over(at), world);
         for (int k = at - 1; k >= lowest; k--)
         {
-            var p = Center(_trail[k], _radius, world);
-            if (Holds(_trail[k], world) && Vector2.Distance(p, last) < _spacing * 1.2f) { last = p; continue; }
+            var p = Center(_trail[k], _radius + Over(k), world);
+            bool joint = (_trail[k].Normal == default) != (_trail[k + 1].Normal == default); // chỗ từ sàn chuyển sang vòng xoắn
+            if (Holds(_trail[k], world) && (joint || Vector2.Distance(p, last) < _spacing * 1.2f)) { last = p; continue; }
             _gripStart = _trailBase + (k + 1) * (double)TrailStep;
+            CancelStride();
             _anchored = Math.Min(_anchored, 1 + (int)((_head - _gripStart) / _spacing));
             return;
         }
@@ -322,6 +526,7 @@ public sealed class Snake
     {
         _pos.CopyTo(_prev, 0);
         _ghost = Math.Max(0, _ghost - h);
+        if (Mode == Mode.Eating) { Eat(h, world); return; }
 
         switch (Mode)
         {
@@ -340,41 +545,348 @@ public sealed class Snake
     {
         Behave(h, world);
         if (Mode != Mode.Crawling) return;
+        if (_home && !_coiling && !Dizzy && !(_owner < 0 && _side == Side.Top)) { LetGo(); return; } // xuống sàn trước đã
+
+        if (_coiling && !_home && Skin == Skin.Snake) { LieDown(); return; }
 
         float target = _pause > 0 || _crouch > 0 ? 0 : _crawlSpeed * (1 + 0.18f * MathF.Sin(_time * 5));
+        if (_coiling) target = _crawlSpeed * 2 * (_home ? Math.Clamp((float)(_coilEnd - _head) / (8 * _spacing), 0.12f, 1) : 1);
+        else if (_home) target = _crawlSpeed * 3.5f;
+        else if (_tight) target = _crawlSpeed * 3; // bị ép sát mép trên màn hình: bò nhanh ra chỗ khác cho khỏi che thanh tiêu đề
+        target *= Dizzy || Begging && !_coiling ? 0 : 1 + (Config.FullSpeed - 1) * _heavy; // thấy mồi thì đứng chờ; chưa tiêu hết thì bò ì ạch
         _speed += (target - _speed) * Math.Min(1, h * 7);
+        if (!Stride(h, world) && !Advance(h, world)) return;
+
+        Pose(h);
+        float fade = MathF.Exp(-h / 0.07f);
+        for (int i = 0; i < Count; i++)
+        {
+            if (_head - _along[i] < _gripStart) { _anchored = i; break; }
+            var p = Evaluate(i, world);
+            if (i >= _anchored || _reblend) _blend[i] = _pos[i] - p;
+            if (i >= _anchored) _anchored = i + 1;
+            _blend[i] *= fade;
+            _pos[i] = p + _blend[i];
+            _contact[i] = 0;
+        }
+        _reblend = false;
+    }
+
+    /// <summary>Đầu tiến đều dọc theo mặt. Trả về false nếu không còn bám nữa.</summary>
+    bool Advance(float h, World world)
+    {
         double next = _head + _speed * h;
+        if (_coiling && _home) next = Math.Min(next, _coilEnd);
 
         while (_trailBase + (_trail.Count - 1) * TrailStep < next)
         {
+            if (_coiling) { Uncoil(world); continue; }
+            if (_home && AtHome(world)) { Coil(world); continue; }
             var r = Extend(world);
             if (r == Reach.Ok) continue;
-            if (r == Reach.Lost) { StartFalling(); return; }
+            if (r == Reach.Lost) { StartFalling(); return false; }
 
             // Hết đường: nhảy, buông mình rơi, hoặc quay đầu.
             next = _trailBase + (_trail.Count - 1) * TrailStep;
             bool onFloor = world.TryGet(_owner, out var s) && s.IsScreen && _side == Side.Top;
-            if (!onFloor && Chance(0.5f)) { if (!QueueLeap(world)) LetGo(); }
+            if (Digesting && !_tight) TurnBack(world); // bụng nặng thì không nhảy
+            else if (!onFloor && Chance(0.5f)) { if (!QueueLeap(world)) LetGo(); }
             else TurnBack(world);
             break;
         }
         _head = Math.Max(_head, next);
-        if (Mode != Mode.Crawling) return;
+        return Mode == Mode.Crawling;
+    }
 
-        float fade = MathF.Exp(-h / 0.07f);
+    // ------------------------------------------------------------------ nghỉ
+
+    /// <summary>
+    /// Xếp thân thành vòng xoắn từ đầu ở giữa ra tới đuôi ở ngoài cùng, vòng sau áp khít vòng trước.
+    /// Toạ độ tính từ chót đuôi, là điểm thấp nhất của vòng, nơi con vật từ mặt sàn bò vào. dir là hướng bò tới.
+    /// </summary>
+    void ArrangeCoil(int dir)
+    {
+        if (Skin == Skin.Snake) { ArrangeCobra(); return; }
+        Span<float> angle = stackalloc float[Count], reach = stackalloc float[Count];
+        reach[0] = _radius * 1.9f;
+        for (int i = 1, inner = 0; i < Count; i++)
+        {
+            angle[i] = angle[i - 1] + _spacing / reach[i - 1];
+            float under = angle[i] - MathF.Tau;
+            if (under < 0) { reach[i] = reach[0] + _radius * 1.9f * angle[i] / MathF.Tau; continue; }
+            while (angle[inner + 1] < under) inner++;
+            float t = (under - angle[inner]) / (angle[inner + 1] - angle[inner]);
+            reach[i] = reach[inner] + (reach[inner + 1] - reach[inner]) * t + (RadiusAt(inner + t) + RadiusAt(i)) * 0.95f;
+        }
+        float turn = MathF.PI / 2 - angle[Count - 1], low = float.MinValue;
         for (int i = 0; i < Count; i++)
         {
-            if (_head - i * _spacing < _gripStart) { _anchored = i; break; }
-            var p = Evaluate(i, world);
-            if (i >= _anchored) { _blend[i] = _pos[i] - p; _anchored = i + 1; }
-            _blend[i] *= fade;
-            _pos[i] = p + _blend[i];
-            _contact[i] = 0;
+            _coil[i] = new Vector2(MathF.Cos(angle[i] + turn) * dir, MathF.Sin(angle[i] + turn)) * reach[i];
+            low = Math.Max(low, _coil[i].Y + RadiusAt(i));
+        }
+        float x = _coil[Count - 1].X;
+        for (int i = 0; i < Count; i++) _coil[i] -= new Vector2(x, low); // chỗ thấp nhất vừa chạm sàn
+    }
+
+    /// <summary>
+    /// Rắn nghỉ kiểu hổ mang: thân khoanh thành mấy vòng chồng lên nhau trên sàn, cổ dựng lên ở giữa, đầu ngó sang trái.
+    /// Vòng khoanh nhìn ngang và hơi từ trên xuống nên là hình bầu dục dẹt; các đốt ở hai bên trông sít lại.
+    /// </summary>
+    void ArrangeCobra()
+    {
+        ArrangeLoops(Upright, 2.8f * _radius, 1.05f * _radius, 1.6f * _radius, 0.5f * _radius);
+        float low = float.MinValue;
+        int rise = Upright.Length;
+        // Đuôi thon nên hạ dần xuống cho chạm sàn.
+        for (int i = rise; i < Count; i++)
+            _coil[i].Y += Math.Max(0, _radius - RadiusAt(i)) * Math.Max(0, _coilRoll[i]);
+        for (int i = rise; i < Count; i++) low = Math.Max(low, _coil[i].Y + RadiusAt(i));
+        float x = _coil[Count - 1].X;
+        for (int i = 0; i < Count; i++) _coil[i] -= new Vector2(x, low);
+    }
+
+    // Hướng của từng khúc cổ, từ chỗ rời vòng khoanh lên tới đầu, tính bằng độ: 180 là sang trái, 90 là lên trên.
+    static readonly float[] Upright = [164, 140, 114, 94, 82, 76, 80, 98, 130, 164, 180];
+
+    /// <summary>
+    /// Các vòng khoanh chồng lên nhau rồi tới cái cổ dựng lên. Tâm vòng trên cùng là gốc toạ độ.
+    /// round là nửa bề ngang của vòng, deep là nửa bề dày khi nhìn hơi từ trên xuống, pitch là quãng giữa hai vòng, widen là phần vòng dưới rộng thêm.
+    /// </summary>
+    void ArrangeLoops(ReadOnlySpan<float> neck, float round, float deep, float pitch, float widen)
+    {
+        int rise = neck.Length;
+        float angle = -0.5f, height = 0;
+        for (int i = rise; i < Count; i++)
+        {
+            // Hai đầu vòng bo tròn bằng bề dày thân để hoa văn không bị gãy.
+            float sin = MathF.Sin(angle), flat = round - deep;
+            _coil[i] = new Vector2(-(sin * (1.5f - 0.5f * sin * sin) * flat + sin * deep), MathF.Cos(angle) * deep + height);
+            _coilRoll[i] = Math.Clamp(MathF.Cos(angle) * 1.4f, -1, 1);
+            float step = _spacing / (flat * 1.5f + deep);
+            angle -= step;
+            height += step / MathF.Tau * pitch;
+            round += step / MathF.Tau * widen;
+        }
+        for (int i = rise - 1; i >= 0; i--)
+        {
+            float a = neck[rise - 1 - i] * MathF.PI / 180;
+            _coil[i] = _coil[i + 1] + new Vector2(MathF.Cos(a), -MathF.Sin(a)) * _spacing;
+            _coilRoll[i] = 1;
+        }
+    }
+
+    /// <summary>Quãng còn phải bò trên sàn tới chỗ bắt đầu cuộn; tính cả việc chọn hướng đi.</summary>
+    float HomeAhead(World world)
+    {
+        if (!world.TryGet(_owner, out var floor)) return 0;
+        float at = Surface(_trail[^1], world).X;
+        if (_homeDir == 0) _homeDir = at <= HomeSpot(1, floor.Box) ? 1 : -1;
+        return (HomeSpot(_homeDir, floor.Box) - at) * _homeDir;
+    }
+
+    float HomeSpot(int dir, Box floor)
+    {
+        ArrangeCoil(dir);
+        float right = 0;
+        for (int i = 0; i < Count; i++) right = Math.Max(right, _coil[i].X + RadiusAt(i));
+        return Math.Max(floor.L + right, floor.R - right - 6 * _scale - HomeShift);
+    }
+
+    bool AtHome(World world)
+    {
+        float ahead = HomeAhead(world);
+        if (_dir != _homeDir) { TurnBack(world); return false; }
+        return ahead <= TrailStep;
+    }
+
+    /// <summary>Vạch tiếp vệt bò theo đường xoắn ốc, dài đúng bằng thân nên khi đầu tới giữa thì đuôi cũng vừa vào.</summary>
+    void Coil(World world)
+    {
+        ArrangeCoil(_dir);
+        var from = Surface(_trail[^1], world);
+        float length = (Count - 1) * _spacing;
+        double start = _trailBase + (_trail.Count - 1) * (double)TrailStep;
+        for (float s = TrailStep; s < length + 2 * TrailStep; s += TrailStep)
+        {
+            float node = Count - 1 - s / _spacing;
+            int k = Math.Clamp((int)node, 0, Count - 2);
+            var p = Vector2.Lerp(_coil[k + 1], _coil[k], k + 1 - node);
+            if (Skin == Skin.Snake) p.Y += (-RadiusAt(0) - _coil[^1].Y) * Math.Max(0, 1 - s / (5 * _spacing)); // từ mặt sàn lên dần
+            Append(world, from + p, default);
+            if (Skin == Skin.Snake) _trail[^1] = _trail[^1] with { Behind = _coilRoll[Math.Clamp((int)(node + 0.5f), 0, Count - 1)] < 0 };
+        }
+        _coilEnd = start + length + 0.5; // dư một chút để chót đuôi chắc chắn nằm trong phần bám được
+        _coiling = true;
+    }
+
+    /// <summary>Rắn dậy: cổ đang dựng thì ngả về phía trước xuống sàn, chạm sàn rồi bò đi, kéo các vòng khoanh duỗi ra.</summary>
+    void LieDown()
+    {
+        float floor = _pos[^1].Y;
+        StartFalling();
+        for (int i = 0; i < Count; i++) _vel[i] = new Vector2(-Math.Max(0, floor - _pos[i].Y) * 3.5f, 0);
+    }
+
+    /// <summary>Sâu dậy: đầu từ giữa vòng vươn qua thân, xuống sàn phía bên trái rồi bò đi, thân tự duỗi ra theo.</summary>
+    void Uncoil(World world)
+    {
+        _coiling = false;
+        _homeDir = 0;
+        if (!world.TryGet(_owner, out var floor) || _trail.Count < 2) return;
+        var a = Surface(_trail[^1], world);
+        var heading = Vector2.Normalize(a - Surface(_trail[^2], world));
+        float left = a.X;
+        for (int k = 0; k < _trail.Count; k++) if (_trail[k].Normal == default) left = Math.Min(left, Surface(_trail[k], world).X);
+        var d = new Vector2(Math.Max(left - _radius * 9, floor.Box.L + _radius * 4), floor.Box.T - RadiusAt(0));
+        float pull = Vector2.Distance(a, d) * 0.55f;
+        Vector2 b = a + heading * pull * 0.6f, c = d + new Vector2(pull, 0), last = a;
+        for (int k = 1; k <= 600; k++)
+        {
+            float t = k / 600f, u = 1 - t;
+            var p = a * (u * u * u) + b * (3 * u * u * t) + c * (3 * u * t * t) + d * (t * t * t);
+            if (Vector2.Distance(p, last) < TrailStep) continue;
+            Append(world, p, default);
+            last = p;
+        }
+        _side = Side.Top;
+        _dir = -1;
+        Append(world, new Vector2(d.X, floor.Box.T), World.Normal(Side.Top));
+        _nextPause = Range(6, 14);
+        _nextLeap = Range(6, 12);
+    }
+
+    // ------------------------------------------------------------------ bước của sâu đo
+
+    /// <summary>Đi một phần của bước. Trả về false nếu chỗ này không bước được, khi đó sâu trườn sát mặt.</summary>
+    bool Stride(float h, World world)
+    {
+        if (Skin != Skin.Worm || _gait == Gait.Flat && !BeginStride(world)) return false;
+
+        _strideT = Math.Min(1, _strideT + _speed * 2 * h / _stride);
+        float k = _strideT * _strideT * (3 - 2 * _strideT);
+        if (_gait == Gait.Gather) _gather = _stride * k;
+        else
+        {
+            _head = _strideFrom + _stride * k;
+            _gather = _stride * (1 - k);
+        }
+        if (_strideT >= 1)
+        {
+            _gait = _gait == Gait.Gather ? Gait.Reach : Gait.Flat;
+            _strideT = 0;
+        }
+        return true;
+    }
+
+    /// <summary>Chỉ bước khi cả thân nằm trên đoạn thẳng và phía trước còn đường, vì vòng cung cao không quành qua góc được.</summary>
+    bool BeginStride(World world)
+    {
+        double tail = _head - (Count - 1) * _spacing;
+        if (_coiling || _anchored < Count || _bridging || _head < _nextLook || tail - TrailStep < _gripStart) return false;
+
+        int first = Math.Max(0, (int)((tail - _trailBase) / TrailStep)), here = (int)((_head - _trailBase) / TrailStep);
+        var from = _trail[first];
+        bool Straight(int k) => _trail[k].Owner == from.Owner && _trail[k].Normal == from.Normal && Over(k) == 0;
+
+        bool blocked = false;
+        int far = first;
+        while (far + 1 < _trail.Count && Straight(far + 1)) far++;
+        if (Over(first) != 0 || far < here) { _nextLook = _head + _radius; return false; }
+
+        float want = Arch * _spacing * Range(0.5f, 0.63f);
+        if (_home) want = Math.Min(want, (float)(_trailBase + (_trail.Count - 1) * (double)TrailStep - _head) + (AtHome(world) ? 0 : HomeAhead(world)) - 2 * TrailStep);
+        while (far == _trail.Count - 1 && _trailBase + far * (double)TrailStep < _head + want + TrailStep)
+        {
+            if (Extend(world) != Reach.Ok) { blocked = true; break; }
+            while (far + 1 < _trail.Count && Straight(far + 1)) far++;
+        }
+
+        _stride = Math.Min(want, (float)(_trailBase + far * (double)TrailStep - _head) - TrailStep);
+        float room = world.Room(Surface(_trail[here], world), from.Normal) - _radius * 2.5f;
+        while (_stride > _radius * 3 && ArchHeight(_stride) > room) _stride *= 0.85f;
+        if (_stride <= _radius * 3)
+        {
+            // Hết đường thì trườn nốt tới cuối rồi mới tính tiếp.
+            _nextLook = blocked ? _trailBase + (_trail.Count - 1) * (double)TrailStep : _head + _radius * 2;
+            return false;
+        }
+        _strideFrom = _head;
+        _strideT = 0;
+        _gait = Gait.Gather;
+        return true;
+    }
+
+    void ResetStride()
+    {
+        _gait = Gait.Flat;
+        _gather = _strideT = 0;
+        _nextLook = 0;
+        _reblend = false;
+    }
+
+    void CancelStride()
+    {
+        if (_gait == Gait.Flat) return;
+        ResetStride();
+        _reblend = true;
+    }
+
+    /// <summary>
+    /// Lưng cong theo góc nghiêng a·sin(2πu), nên hai đầu vòng cung luôn áp phẳng xuống mặt.
+    /// Độ dài hình chiếu của nó đúng bằng hàm Bessel J0(a); tìm a để thân co lại đúng một đoạn gather.
+    /// </summary>
+    float ArchAngle(float gather)
+    {
+        float want = 1 - gather / (Arch * _spacing), lo = 0, hi = 2;
+        for (int i = 0; i < 16; i++)
+        {
+            float a = (lo + hi) / 2, q = a * a / 4;
+            float j0 = 1 - q + q * q / 4 - q * q * q / 36 + q * q * q * q / 576;
+            if (j0 > want) lo = a; else hi = a;
+        }
+        return lo;
+    }
+
+    float ArchHeight(float gather)
+    {
+        float a = ArchAngle(gather), y = 0;
+        for (int i = 0; i < Arch / 2; i++) y += MathF.Sin(a * MathF.Sin((i + 0.5f) / Arch * MathF.Tau));
+        return y * _spacing;
+    }
+
+    void Pose(float h)
+    {
+        if (Skin != Skin.Worm)
+        {
+            for (int i = 0; i < Count; i++)
+            {
+                _along[i] = i * _spacing;
+                _rise[i] = Wave(_head - i * _spacing) * RadiusAt(i);
+            }
+            return;
+        }
+
+        _ripple += ((_gait == Gait.Flat ? 1 : 0) - _ripple) * Math.Min(1, h * 8);
+        float a = _gather > 0 ? ArchAngle(_gather) : 0, x = 0, y = 0;
+        float peek = _gait == Gait.Reach ? MathF.Sin(_strideT * MathF.PI) * _radius * 1.3f : 0; // nhấc đầu lên lúc vươn tới
+        float phase = (float)(_head / _waveLength % 1);
+        for (int i = 0; i < Count; i++)
+        {
+            float front = Math.Max(0, 1 - i / 8f);
+            // Lúc trườn sát mặt thì có gợn nhỏ chạy từ đuôi lên đầu, như sâu bướm.
+            float wave = (0.5f - 0.5f * MathF.Cos((i / 13f + phase) * MathF.Tau)) * _radius * 0.4f * Math.Min(1, i / 6f);
+            _along[i] = x;
+            _rise[i] = y + peek * front * front + wave * _ripple;
+            float turn = i >= ForeLegs && i < ForeLegs + Arch ? a * MathF.Sin((i - ForeLegs + 0.5f) / Arch * MathF.Tau) : 0;
+            x += MathF.Cos(turn) * _spacing;
+            y += MathF.Sin(turn) * _spacing;
         }
     }
 
     void Behave(float h, World world)
     {
+        if (Dizzy) { _pause = 0; return; } // hết choáng là bò luôn
+        if (_home || _coiling || _tight || Begging) return;
         if (_crouch > 0)
         {
             _crouch -= h;
@@ -384,7 +896,7 @@ public sealed class Snake
         if (_pause > 0) { _pause -= h; return; }
 
         _nextPause -= h;
-        _nextLeap -= h;
+        if (!Digesting) _nextLeap -= h;
         if (_nextPause <= 0)
         {
             _pause = Range(1.2f, 4.5f);
@@ -410,9 +922,13 @@ public sealed class Snake
         _owner = owner;
         _side = side;
         _dir = dir;
-        _lift = _liftHold = 0;
+        _lift = _liftHold = _back = 0;
         _bridging = false;
         _trail.Clear();
+        _passing.Clear();
+        ResetStride();
+        _coiling = false;
+        _homeDir = 0;
         _trailBase = _gripStart = _head = 0;
         _anchored = 0;
         _speed = 0;
@@ -431,8 +947,12 @@ public sealed class Snake
     {
         if (!world.TryGet(_owner, out var s)) return;
         bool right = surface.X - s.Box.L > s.Box.R - surface.X, bottom = surface.Y - s.Box.T > s.Box.B - surface.Y;
-        var a = new Anchor(_owner, right, bottom, default, normal, _lift);
+        var a = new Anchor(_owner, right, bottom, default, normal, _lift, _back);
         _trail.Add(a with { Offset = surface - Corner(s.Box, a) });
+        if (_liftHold <= 0) return;
+        _liftHold -= TrailStep;
+        _back += 2 * TrailStep;
+        if (_liftHold <= 0) _lift = _back = 0;
     }
 
     static Vector2 Surface(in Anchor a, World world) =>
@@ -450,21 +970,33 @@ public sealed class Snake
     /// <summary>Vị trí tâm của đốt thứ i trên vệt bò.</summary>
     Vector2 Evaluate(int node, World world)
     {
-        double s = _head - node * _spacing;
+        double s = _head - _along[node];
         double f = Math.Clamp((s - _trailBase) / TrailStep, 0, _trail.Count - 1);
         int i = Math.Min((int)f, Math.Max(0, _trail.Count - 2));
         int j = Math.Min(i + 1, _trail.Count - 1);
 
-        // Sóng uốn lượn đứng yên so với mặt đường: thân trườn xuyên qua các khúc uốn.
-        float lift = RadiusAt(node) + Wave(s);
-        var p = Vector2.Lerp(Center(_trail[i], lift, world), Center(_trail[j], lift, world), (float)(f - i));
+        float lift = RadiusAt(node) + _rise[node];
+        var p = Vector2.Lerp(Center(_trail[i], lift + Over(i), world), Center(_trail[j], lift + Over(j), world), (float)(f - i));
         world.Confine(ref p, RadiusAt(node)); // khe hẹp sát mép màn hình
         return p;
     }
 
-    float Wave(double s) => (float)(0.5 - 0.5 * Math.Cos(s / _waveLength * Math.Tau)) * _radius * 0.7f;
+    /// <summary>
+    /// Sóng uốn lượn của rắn, tính theo bề dày thân. Nó đứng yên so với mặt đường: thân trườn xuyên qua các khúc uốn.
+    /// Phần lớn sóng lấn nhẹ vào trong mép thay vì tách ra ngoài, để nhìn lúc nào cũng áp sát.
+    /// </summary>
+    float Wave(double s) => Skin == Skin.Worm ? 0 : (float)(0.5 - 0.5 * Math.Cos(s / _waveLength * Math.Tau)) * 0.5f - 0.35f;
 
-    static Vector2 Center(in Anchor a, float lift, World world) => Surface(a, world) + a.Normal * (lift + a.Lift);
+    /// <summary>Độ nâng thật ở điểm bám thứ k: đuôi rút khỏi chỗ bên dưới rồi thì thân hạ xuống sát mặt.</summary>
+    float Over(int k)
+    {
+        var a = _trail[k];
+        if (a.Lift == 0) return 0;
+        double under = _trailBase + k * (double)TrailStep - a.Back, tail = _head - _along[^1];
+        return a.Lift * (float)Math.Clamp((under - tail) / (6 * _spacing), 0, 1);
+    }
+
+    static Vector2 Center(in Anchor a, float lift, World world) => Surface(a, world) + a.Normal * lift;
 
     void TrimTrail()
     {
@@ -487,12 +1019,8 @@ public sealed class Snake
         bool horizontal = _side is Side.Top or Side.Bottom;
         float t = horizontal ? at.X : at.Y;
 
-        if (!world.Find(_owner, _side, t, _bridging ? BridgeGap + _radius * 2 : 6, out var seg)) return Reach.Lost;
+        if (!world.Find(_owner, _side, t, _bridging ? BridgeGap + _radius * 2 : 6, out var seg, true)) return Reach.Lost;
         if (t >= seg.A && t <= seg.B) _bridging = false;
-
-        // Phần thân bò đè lên chính nó sau khi quay đầu.
-        if (_liftHold > 0) _liftHold -= TrailStep;
-        else if (_lift > 0) _lift = Math.Max(0, _lift - 0.5f);
 
         var normal = World.Normal(_side);
         int outward = (int)(normal.X + normal.Y);
@@ -501,13 +1029,14 @@ public sealed class Snake
 
         // Mặt đứng chắn phía trước: tường, hoặc cạnh của cửa sổ khác.
         // Đầu đang cách mặt bò bao nhiêu thì rẽ sang mặt đứng ở đúng khoảng cách ấy, để không bị giật.
-        float clear = RadiusAt(0) + _lift + Wave(_trailBase + _trail.Count * (double)TrailStep);
+        float over = _lift * Math.Clamp(((Count - 1) * _spacing - _back) / (6 * _spacing), 0, 1);
+        float clear = RadiusAt(0) * (1 + Wave(_trailBase + _trail.Count * (double)TrailStep)) + over;
         if (!_bridging)
             foreach (var w in world.Segments)
             {
-                if (w.Horizontal == horizontal) continue;
+                if (w.Horizontal == horizontal || w.Tight) continue;
                 var wn = World.Normal(w.Side);
-                if ((int)(wn.X + wn.Y) != -_dir) continue;
+                if ((int)(wn.X + wn.Y) != -_dir || _home && w.Owner > 0) continue; // đang về chỗ nghỉ thì không leo lên cửa sổ
 
                 float ahead = (w.Line - _dir * clear - t) * _dir;
                 bool blocks = Math.Abs(w.Line - end) <= 4 || w.Owner < 0;
@@ -544,14 +1073,30 @@ public sealed class Snake
             return Reach.Ok;
         }
 
+        // Ở sát mép trên màn hình mà gặp tường: men theo tường đi xuống.
+        if (seg.Tight)
+            foreach (var w in world.Segments)
+            {
+                if (w.Owner >= 0 || w.Horizontal || (int)World.Normal(w.Side).X != -_dir || Math.Abs(w.Line - end) > 12) continue;
+                _owner = w.Owner;
+                _side = w.Side;
+                float top = Math.Max(at.Y, w.A);
+                int turn = Math.Max(3, (int)(clear * MathF.PI / 2 / TrailStep));
+                for (int k = 1; k <= turn; k++)
+                    Append(world, new Vector2(w.Line, top + clear * (1 + 0.5f * k / turn)), World.Normal(w.Side));
+                _dir = 1;
+                return Reach.Ok;
+            }
+
         // Góc lồi của cửa sổ: vòng qua góc.
         float realEnd = horizontal ? (_dir > 0 ? solid.Box.R : solid.Box.L) : (_dir > 0 ? solid.Box.B : solid.Box.T);
         if (!solid.IsScreen && Math.Abs(realEnd - end) < 2 && Chance(0.85f))
         {
             var side = horizontal ? (_dir > 0 ? Side.Right : Side.Left) : (_dir > 0 ? Side.Bottom : Side.Top);
-            if (world.Find(_owner, side, seg.Line, 3, out var around) && around.Length > _radius * 4)
+            float brink = seg.Tight ? Math.Max(seg.Line, world.CeilingAt(_pos[0])) : seg.Line; // cạnh trên có khi nằm quá mép màn hình
+            if (world.Find(_owner, side, brink, 3, out var around) && around.Length > _radius * 4)
             {
-                var corner = OnSide(horizontal, seg.Line, end);
+                var corner = OnSide(horizontal, brink, end);
                 var to = World.Normal(side);
                 int steps = Math.Max(3, (int)(clear * MathF.PI / 2 / TrailStep));
                 for (int k = 1; k <= steps; k++)
@@ -581,21 +1126,23 @@ public sealed class Snake
         var normal = World.Normal(_side);
         float baseLift = Math.Min(_lift, _radius * 2);
         int steps = (int)(_radius * MathF.PI / TrailStep);
+        _liftHold = 0;
         for (int k = 1; k <= steps; k++)
         {
             float a = MathF.PI * k / steps;
             _lift = baseLift + _radius * (1 - MathF.Cos(a));
+            _back = k * TrailStep;
             Append(world, OnSide(horizontal, line, Math.Clamp(t + _dir * _radius * MathF.Sin(a), seg.A, seg.B)), normal);
         }
         _dir = -_dir;
-        _liftHold = Count * _spacing;
+        _liftHold = Count * _spacing / 2; // xa hơn nữa thì đuôi đã rút đi trước khi đầu tới
     }
 
     // ------------------------------------------------------------------ nhảy
 
     bool QueueLeap(World world)
     {
-        if (!PickLeap(world)) return false;
+        if (Digesting || !PickLeap(world)) return false;
         _crouch = 0.35f;
         return true;
     }
@@ -608,7 +1155,7 @@ public sealed class Snake
         bool found = false;
         foreach (var s in world.Segments)
         {
-            if (s.Side == Side.Bottom || s.Length < _radius * 6) continue;
+            if (s.Side == Side.Bottom || s.Tight || s.Length < _radius * 6) continue;
             if (s.Owner == _owner && s.Side == _side) continue;
             if (s.Owner < 0 && (s.Side != Side.Top || _side == Side.Top)) continue;
 
@@ -636,7 +1183,7 @@ public sealed class Snake
                 world.TryGet(s.Owner, out var solid);
                 bool right = surface.X - solid.Box.L > solid.Box.R - surface.X;
                 bool bottom = surface.Y - solid.Box.T > solid.Box.B - surface.Y;
-                var a = new Anchor(s.Owner, right, bottom, default, World.Normal(s.Side), 0);
+                var a = new Anchor(s.Owner, right, bottom, default, World.Normal(s.Side), 0, 0);
                 _leapTarget = a with { Offset = surface - Corner(solid.Box, a) };
                 _leapSide = s.Side;
                 _leapApex = apex;
@@ -701,6 +1248,7 @@ public sealed class Snake
 
         float k = _leapT / _leapDuration;
         _pos[0] = _leapFrom + _leapVel * _leapT + new Vector2(0, 0.5f * _gravity * _leapT * _leapT) + drift * k * k;
+        world.Confine(ref _pos[0], RadiusAt(0));
         if (_leapT < _leapDuration) return;
 
         int dir = _leapSide == Side.Top ? (_leapVel.X >= 0 ? 1 : -1) : (Chance(0.8f) ? -1 : 1);
@@ -716,6 +1264,11 @@ public sealed class Snake
             var surface = _pos[0] + new Vector2(0, RadiusAt(0));
             if (world.Find(owner, Side.Top, surface.X, 6, out var seg))
             {
+                // Còn đang lao nhanh thì trượt trên mặt cho chậm lại đã; bám ngay sẽ giật cả thân.
+                float drift = 0;
+                foreach (var v in _vel) drift += v.X / Count;
+                if (Math.Max(Math.Abs(_vel[0].X), Math.Abs(drift)) > 260 * _scale) return;
+
                 int dir = _pos[0].X >= _pos[2].X ? 1 : -1;
                 Attach(world, owner, Side.Top, new Vector2(Math.Clamp(surface.X, seg.A, seg.B), seg.Line), dir);
                 return;
@@ -726,7 +1279,7 @@ public sealed class Snake
             foreach (var s in world.Segments)
             {
                 float gap = s.Line - _pos[0].Y - RadiusAt(0);
-                if (s.Side != Side.Top || _pos[0].X < s.A || _pos[0].X > s.B || gap < -2 || gap > _radius * 5) continue;
+                if (s.Side != Side.Top || s.Tight || _home && s.Owner > 0 || _pos[0].X < s.A || _pos[0].X > s.B || gap < -2 || gap > _radius * 5) continue;
                 Attach(world, s.Owner, Side.Top, new Vector2(_pos[0].X, s.Line), _pos[0].X >= _pos[2].X ? 1 : -1);
                 return;
             }
@@ -742,6 +1295,9 @@ public sealed class Snake
     {
         if (_anchored == Count) { UpdateVelocities(h); return; }
 
+        bool stuffed = Stuffed();
+        Array.Clear(_lax);
+        if (stuffed) Unfold(h);
         float drag = MathF.Exp(-h * 0.6f);
         for (int i = _anchored; i < Count; i++)
         {
@@ -752,19 +1308,30 @@ public sealed class Snake
         }
         if (Mode == Mode.Held)
         {
-            var d = _heldAt - _pos[_heldNode];
+            var d = _hand - _pos[_heldNode];
             float max = 6000 * _scale * h;
             _pos[_heldNode] += d.Length() > max ? Vector2.Normalize(d) * max : d;
             world.Confine(ref _pos[_heldNode], RadiusAt(_heldNode));
         }
 
         Array.Clear(_bump);
+        _soft = Math.Max(0, _soft - h / 1.2f);
+        float firm = 1 - _soft;
         int first = Math.Max(0, _anchored - 1);
         for (int iter = 0; iter < 12; iter++)
         {
-            for (int i = first; i < Count - 1; i++) Link(i, i + 1, _spacing * 0.85f, _spacing);
-            for (int i = first; i < Count - 2; i++) Link(i, i + 2, _spacing * 1.6f, float.MaxValue);
+            for (int i = first; i < Count - 1; i++) Link(i, i + 1, _spacing * 0.85f * firm, _spacing);
+            for (int i = first; i < Count - 2; i++) if (!_lax[i + 1]) Link(i, i + 2, _spacing * 1.6f * firm, float.MaxValue);
+            if (stuffed) Stiffen(firm);
             for (int i = _anchored; i < Count; i++) if (!Pinned(i)) Collide(i, world);
+        }
+        if (Mode is Mode.Held or Mode.Leaping)
+        {
+            // Vung nhanh thì các vòng lặp trên không kịp kéo cả thân theo: siết lại từ chỗ nắm ra hai đầu, để thân không giãn như dây thun.
+            int lead = Mode == Mode.Held ? _heldNode : 0;
+            float slack = _spacing * (Mode == Mode.Held ? 1.02f : 1.5f);
+            for (int i = lead + 1; i < Count; i++) Follow(i, i - 1, slack, world);
+            for (int i = lead - 1; i >= 0; i--) Follow(i, i + 1, slack, world);
         }
 
         UpdateVelocities(h);
@@ -772,9 +1339,61 @@ public sealed class Snake
             if (_contact[i] != 0 && !Pinned(i)) _vel[i].X *= MathF.Exp(-h * 14); // ma sát
     }
 
+    readonly float[] _stuffed = new float[Count];
+    readonly bool[] _lax = new bool[Count]; // đốt được phép gập hẳn lại trong lúc gỡ rối
+
+    /// <summary>Đo xem khúc nào đang có mồi bên trong.</summary>
+    bool Stuffed()
+    {
+        bool any = false;
+        for (int i = 0; i < Count; i++) any |= (_stuffed[i] = SwellAt(i)) > 0.25f * _radius;
+        return any;
+    }
+
+    /// <summary>Bụng nặng mà thân còn rối sau lưng cái đầu đang bò thì đẩy phần rối duỗi ra phía sau, để chỗ phình khỏi bị kéo lê trong tư thế gập đôi.</summary>
+    void Unfold(float h)
+    {
+        if (Mode != Mode.Crawling || _side != Side.Top || _anchored < 3 || _home) return;
+        int root = _anchored - 1;
+        float back = MathF.Sign(_pos[root].X - _pos[Math.Max(0, root - 4)].X);
+        for (int i = _anchored; i < Count; i++)
+        {
+            float late = 0.8f * (i - root) - (_pos[i].X - _pos[root].X) * back / _spacing; // còn thiếu mấy đốt nữa mới duỗi hết
+            if (late <= 0) continue;
+            _vel[i].X += back * _gravity * 1.6f * Math.Min(1, late / 3) * h;
+            // Khúc đang nằm ngược thì nhấc lên cho nó lật qua, không thì ba lớp đè nhau khoá cứng lại.
+            float turned = (_pos[Math.Max(0, i - 2)].X - _pos[Math.Min(Count - 1, i + 2)].X) * back / (4 * _spacing);
+            if (turned <= 0) continue;
+            _vel[i].Y -= _gravity * 2.2f * Math.Min(1, turned * 2) * h;
+            _lax[i] = _stuffed[i] < 0.5f * _radius; // vòng thắt nút chỉ tuột ra được khi có chỗ chịu gập hẳn
+        }
+    }
+
+    /// <summary>Khúc đang có mồi thì cứng lại: càng phình càng khó gập, nên hai nửa của chỗ phình không gập đè lên nhau.</summary>
+    void Stiffen(float firm)
+    {
+        for (int i = Math.Max(1, _anchored - 2); i < Count - 1; i++)
+        {
+            float swell = _stuffed[i];
+            if (swell <= 0.25f * _radius) continue;
+            float hard = Math.Min(1, swell / _radius) * firm;
+            int most = Math.Min(Math.Min(i, Count - 1 - i), (int)MathF.Ceiling((swell + _radius) / _spacing) + 1);
+            for (int k = 2; k <= most; k++) Link(i - k, i + k, 2 * k * _spacing * 0.82f * hard, float.MaxValue);
+        }
+    }
+
+    void Follow(int i, int lead, float slack, World world)
+    {
+        var d = _pos[i] - _pos[lead];
+        float len = d.Length();
+        if (len <= slack) return;
+        _pos[i] = _pos[lead] + d * (slack / len);
+        world.Confine(ref _pos[i], RadiusAt(i));
+    }
+
     void UpdateVelocities(float h)
     {
-        float max = 3200 * _scale;
+        float max = MaxSpeed * _scale;
         for (int i = 0; i < Count; i++)
         {
             var v = (_pos[i] - _prev[i]) / h;
@@ -809,11 +1428,11 @@ public sealed class Snake
         long contact = 0;
         // Đốt bị phần thân phía trước kéo quá căng thì tuột khỏi cạnh, để thân không bị giãn hay mắc kẹt.
         bool taut = i > 0 && Vector2.DistanceSquared(_prev[i], _prev[i - 1]) > _spacing * _spacing * 2.6f;
-        if (_ghost <= 0 && !taut && Mode != Mode.Held)
+        if (_ghost <= 0 && !taut && Mode != Mode.Held && !(_home && Mode != Mode.Leaping))
             foreach (var s in world.Solids)
             {
                 // Đang bay thì chỉ va vào cửa sổ đích, còn các cửa sổ khác bay ngang phía trước.
-                if (s.IsScreen || Mode == Mode.Leaping && s.Id != _leapTarget.Owner) continue;
+                if (s.IsScreen || Mode == Mode.Leaping && s.Id != _leapTarget.Owner || _passing.Contains(s.Id)) continue;
                 if (HitWindow(ref _pos[i], _prev[i], r, s, world, out var n))
                 {
                     if (n.Y < -0.7f) contact = s.Id;

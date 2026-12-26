@@ -19,8 +19,9 @@ public readonly record struct Box(float L, float T, float R, float B)
 /// <summary>Một khối rắn có thể bám: cửa sổ ứng dụng, hoặc sàn/tường của màn hình.</summary>
 public readonly record struct Solid(long Id, Box Box, Edges Edges, bool IsScreen);
 
-/// <summary>Đoạn cạnh đang nhìn thấy được. Line là toạ độ cố định, [A,B] là khoảng dọc theo cạnh.</summary>
-public readonly record struct Segment(long Owner, Side Side, float Line, float A, float B)
+/// <summary>Đoạn cạnh đang nhìn thấy được. Line là toạ độ cố định, [A,B] là khoảng dọc theo cạnh.
+/// Tight: cạnh trên của cửa sổ đã sát mép trên màn hình, không đủ chỗ để leo lên, nhưng ai đang ở sẵn đó thì vẫn bám được.</summary>
+public readonly record struct Segment(long Owner, Side Side, float Line, float A, float B, bool Tight = false)
 {
     public bool Horizontal => Side is Side.Top or Side.Bottom;
     public float Length => B - A;
@@ -31,7 +32,11 @@ public sealed class World
 {
     readonly List<Solid> _solids = new();      // cửa sổ xếp từ trên xuống dưới theo z-order
     readonly Dictionary<long, int> _index = new();
+    float _clearance = -1;
     readonly List<(float A, float B)> _spans = new(), _tmp = new();
+
+    /// <summary>Kéo cửa sổ lên hết cỡ thì cạnh trên của nó còn vượt quá mép màn hình chừng này.</summary>
+    public const float Beyond = 80;
 
     public List<Solid> Solids => _solids;
     public List<Segment> Segments { get; } = new();
@@ -51,6 +56,13 @@ public sealed class World
         _index.Clear();
         Segments.Clear();
         Screens.Clear();
+        _clearance = -1;
+    }
+
+    /// <summary>Tính lại các đoạn cạnh cho con vật cần chừng này chỗ, nếu lần trước tính cho con cỡ khác.</summary>
+    public void MakeRoom(float clearance)
+    {
+        if (clearance != _clearance) Build(clearance);
     }
 
     /// <summary>Thêm cửa sổ theo thứ tự từ trên cùng xuống.</summary>
@@ -83,6 +95,7 @@ public sealed class World
     public void Build(float clearance)
     {
         Segments.Clear();
+        _clearance = clearance;
         for (int i = 0; i < _solids.Count; i++)
         {
             var s = _solids[i];
@@ -142,9 +155,11 @@ public sealed class World
                     Side.Left => line - clearance >= w.L && line <= w.R,
                     _ => line + clearance <= w.R && line >= w.L,
                 };
-                if (!room) continue;
+                bool tight = !room && side == Side.Top && line > w.T - Beyond && line - clearance < w.T
+                    && !AnyScreenAt((sa + sb) / 2, w.T - 8);
+                if (!room && !tight) continue;
                 float ca = Math.Max(sa, horizontal ? w.L : w.T), cb = Math.Min(sb, horizontal ? w.R : w.B);
-                if (cb - ca >= 12) Segments.Add(new Segment(solid.Id, side, line, ca, cb));
+                if (cb - ca >= 12) Segments.Add(new Segment(solid.Id, side, line, ca, cb, tight));
             }
     }
 
@@ -156,19 +171,19 @@ public sealed class World
         for (int j = 0; j < i; j++)
             if (!_solids[j].IsScreen && _solids[j].Box.Contains(p, 4)) return false;
         foreach (var w in Screens)
-            if (w.Contains(p, -2)) return true;
+            if (w.Contains(p, -2) || p.Y <= w.T && p.Y > w.T - Beyond && p.X > w.L - 2 && p.X < w.R + 2) return true;
         return false;
     }
 
     /// <summary>Tìm đoạn cạnh của owner gần toạ độ t nhất, trong phạm vi tolerance.</summary>
-    public bool Find(long owner, Side side, float t, float tolerance, out Segment found)
+    public bool Find(long owner, Side side, float t, float tolerance, out Segment found, bool tight = false)
     {
         found = default;
         float best = tolerance;
         bool ok = false;
         foreach (var s in Segments)
         {
-            if (s.Owner != owner || s.Side != side) continue;
+            if (s.Owner != owner || s.Side != side || s.Tight && !tight) continue;
             float d = Math.Max(0, Math.Max(s.A - t, t - s.B));
             if (d <= best) { best = d; found = s; ok = true; if (d == 0) break; }
         }
@@ -200,6 +215,15 @@ public sealed class World
     {
         foreach (var w in Screens) if (w.Contains(p, -2)) return w.T;
         return Screens[0].T;
+    }
+
+    /// <summary>Khoảng trống từ một mặt tới mép màn hình, đo theo pháp tuyến của mặt đó.</summary>
+    public float Room(Vector2 p, Vector2 normal)
+    {
+        foreach (var w in Screens)
+            if (w.Contains(p, -2))
+                return normal.Y < -0.5f ? p.Y - w.T : normal.Y > 0.5f ? w.B - p.Y : normal.X < 0 ? p.X - w.L : w.R - p.X;
+        return 0;
     }
 
     bool AnyScreenAt(float x, float y)

@@ -32,11 +32,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > notes.md <<'EOF'
-          Con rắn (hoặc con sâu) nuôi trên màn hình Windows: bò, leo lên cửa sổ các ứng dụng, nắm kéo được bằng chuột và lớn dần theo thời gian.
+          Con rắn nuôi trên màn hình Windows: bò, leo lên cửa sổ các ứng dụng, nắm kéo được bằng chuột và lớn dần theo thời gian. Kéo icon trên desktop vào thì nó nuốt; tiêu xong icon hiện lại, file không bị đụng tới.
 
           **Cài đặt:** tải `Snake-Setup.exe` bên dưới rồi chạy. Đang có bản cũ thì nó tự thay bằng bản mới và giữ nguyên dữ liệu nuôi.
 
           - Cần Windows 10 hoặc 11 (64-bit) và [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0).
           - File chưa có chữ ký số nên Windows có thể hiện cảnh báo SmartScreen. Bấm **More info > Run anyway** để chạy tiếp.
           EOF
-          gh release create "$GITHUB_REF_NAME" publish/Snake-Setup.exe --verify-tag --title "Snake Window ${GITHUB_REF_NAME#v}" --notes-file notes.md
+          gh release create "$GITHUB_REF_NAME" publish/Snake-Setup.exe --verify-tag --title "Nuôi rắn ${GITHUB_REF_NAME#v}" --notes-file notes.md

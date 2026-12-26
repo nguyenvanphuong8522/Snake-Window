@@ -1,0 +1,327 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+
+namespace SnakePet;
+
+/// <summary>Người nuôi: giữ cả đàn, icon ở khay, cửa sổ chính, và nhịp khung hình dùng chung cho mọi con.</summary>
+sealed partial class Keeper : ApplicationContext
+{
+    const int WM_FRAME = Native.WM_APP + 1, WM_PANEL = Native.WM_APP + 2;
+
+    /// <summary>Cửa sổ ẩn chỉ để nhận tin từ luồng khác.</summary>
+    sealed class Mailbox : NativeWindow
+    {
+        readonly Action<int> _read;
+        public Mailbox(Action<int> read)
+        {
+            _read = read;
+            CreateHandle(new CreateParams { Parent = -3 }); // chỉ nhận tin, không hiện
+        }
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg is WM_FRAME or WM_PANEL) _read(m.Msg);
+            else base.WndProc(ref m);
+        }
+    }
+
+    readonly Nest _nest = Nest.Load();
+    readonly List<PetWindow> _pets = [];
+    readonly World _world = new();
+    readonly ContextMenuStrip _menu = new();
+    readonly NotifyIcon _tray;
+    readonly Icon _icon;
+    readonly Mailbox _mail;
+    readonly nint _mailAt;
+    readonly Thread _pacer;
+    readonly AutoResetEvent _wake = new(false);
+    ColorWindow? _colors;
+    MainWindow? _panel;
+
+    volatile bool _running = true, _idle, _hidden, _asleep;
+    int _pending;
+    long _last = Stopwatch.GetTimestamp(), _frames;
+    float _sinceScan = 1, _sinceCheck = 1, _sinceSave, _sinceHide;
+    bool _saveFailed;
+
+    public Keeper()
+    {
+        DesktopIcons.ShowAll(); // lần trước bị tắt ngang lúc đang no thì icon vẫn còn bị giấu
+        var open = _menu.Items.Add("Mở " + MainWindow.AppName, null, (_, _) => ShowPanel());
+        open.Font = new Font(open.Font, FontStyle.Bold);
+#if TUNE
+        _menu.Items.Add("Bảng chỉnh số", null, (_, _) => ShowTuner());
+#endif
+        _menu.Items.Add("Thoát", null, (_, _) => Quit());
+
+        _icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!)!;
+        _tray = new NotifyIcon { Icon = _icon, Text = MainWindow.AppName, ContextMenuStrip = _menu, Visible = true };
+        _tray.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) ShowPanel(); };
+
+        _mail = new Mailbox(Read);
+        _mailAt = _mail.Handle;
+        Gather();
+        _pacer = new Thread(Pace) { IsBackground = true, Name = "Frame pacer" };
+        _pacer.Start();
+        ShowPanel();
+#if TUNE
+        ShowTuner();
+#endif
+    }
+
+    // ------------------------------------------------------------------ đàn rắn
+
+    public IReadOnlyList<PetWindow> Pets => _pets;
+    /// <summary>Con đang được xem trong cửa sổ chính.</summary>
+    public PetWindow Chosen { get; private set; } = null!;
+    public bool Resting => _nest.Resting;
+
+    public void Choose(PetWindow pet)
+    {
+        if (Chosen == pet) return;
+        _colors?.Close();
+        Chosen = pet;
+        _panel?.Reload();
+    }
+
+    /// <summary>Nuôi bấy nhiêu con. Bớt đi thì những con sau cùng chỉ vắng mặt; tuổi và màu của chúng vẫn được giữ cho lần nuôi lại.</summary>
+    public void Raise(int count)
+    {
+        count = Math.Clamp(count, 1, Nest.Most);
+        if (count == _nest.Count) return;
+        _nest.Count = count;
+        Gather();
+        Save();
+    }
+
+    /// <summary>Mở thêm hoặc đóng bớt cho khớp với số con muốn nuôi.</summary>
+    void Gather()
+    {
+        while (_pets.Count > _nest.Count)
+        {
+            var gone = _pets[^1];
+            _pets.RemoveAt(_pets.Count - 1);
+            if (Chosen == gone) Choose(_pets[^1]);
+            gone.Depart();
+            HideIcons();
+        }
+        while (_pets.Count < _nest.Count)
+        {
+            var pet = new PetWindow(this, _nest.Get(_pets.Count));
+            _pets.Add(pet);
+            Chosen ??= pet;
+            GiveSpots();
+            pet.Arrive();
+        }
+        Wake();
+    }
+
+    /// <summary>Mỗi con một chỗ ngủ, xếp hàng từ góc phải sang trái.</summary>
+    void GiveSpots()
+    {
+        float at = 0, width = Screen.PrimaryScreen!.WorkingArea.Width * 0.8f;
+        foreach (var pet in _pets)
+        {
+            pet.Snake.HomeShift = at % width;
+            at += pet.Snake.Radius * 13;
+        }
+    }
+
+    public void ToggleRest()
+    {
+        _nest.Resting = !_nest.Resting;
+        GiveSpots();
+        foreach (var pet in _pets) pet.Snake.Rest(_nest.Resting);
+        Save();
+        Wake();
+    }
+
+    public void Wake()
+    {
+        _idle = _asleep = false;
+        foreach (var pet in _pets) pet.Idle = false;
+        _wake.Set();
+    }
+
+    // ------------------------------------------------------------------ nhịp khung hình
+
+    /// <summary>Luồng riêng chờ nhịp quét màn hình rồi báo cho luồng giao diện vẽ khung kế tiếp.</summary>
+    void Pace()
+    {
+        var clock = new Stopwatch();
+        while (_running)
+        {
+            if (_hidden) _wake.WaitOne(1000);
+            else if (_idle) _wake.WaitOne(_asleep ? 80 : 60);
+            else
+            {
+                clock.Restart();
+                // Khi màn hình tắt hoặc khoá, DwmFlush trả về ngay: tự ngủ để không chiếm CPU.
+                if (Native.DwmFlush() != 0 || clock.Elapsed.TotalMilliseconds < 0.5) Thread.Sleep(8);
+            }
+            if (_running && Interlocked.Exchange(ref _pending, 1) == 0) Native.PostMessage(_mailAt, WM_FRAME, 0, 0);
+        }
+    }
+
+    void Read(int message)
+    {
+        if (message == WM_PANEL) { ShowPanel(); return; }
+        try { if (_running) Frame(); }
+        finally { Interlocked.Exchange(ref _pending, 0); }
+    }
+
+    void Frame()
+    {
+        long now = Stopwatch.GetTimestamp();
+        float dt = (float)((now - _last) / (double)Stopwatch.Frequency);
+        _last = now;
+        _frames++;
+
+        foreach (var pet in _pets) pet.Live(dt);
+        _sinceSave += dt;
+        if (_sinceSave >= 60) Save();
+        _sinceCheck += dt;
+        if (_sinceCheck >= 1)
+        {
+            _sinceCheck = 0;
+            CheckFullscreen();
+            GiveSpots();
+            if (!_hidden) foreach (var pet in _pets) pet.StayOnTop();
+        }
+        _sinceHide += dt;
+        if (_sinceHide >= 4) HideIcons(); // icon có thể vừa được sắp xếp lại
+        if (_hidden) return;
+
+        _sinceScan += dt;
+        if (_sinceScan >= (_asleep ? 0.25f : 0.012f))
+        {
+            _sinceScan = 0;
+            DesktopScanner.Scan(_world);
+        }
+
+        // Từ ba con trở lên thì chia nhau vẽ xen kẽ cho nhẹ; không thưa hơn một phần ba nhịp màn hình kẻo giật.
+        int busy = 0;
+        foreach (var pet in _pets) if (!pet.Idle) busy++;
+        int turns = Math.Clamp((busy + 1) / 2, 1, 3);
+        bool idle = true, asleep = true;
+        for (int i = 0; i < _pets.Count; i++)
+        {
+            _pets[i].Frame(dt, _world, (_frames + i) % turns == 0);
+            idle &= _pets[i].Idle;
+            asleep &= _pets[i].Snake.Asleep;
+        }
+        (_idle, _asleep) = (idle, asleep);
+    }
+
+    /// <summary>Ẩn cả đàn khi có game, video hoặc trình chiếu toàn màn hình.</summary>
+    void CheckFullscreen()
+    {
+        bool full = SHQueryUserNotificationState(out int state) == 0 && state is 2 or 3 or 4;
+        if (full == _hidden) return;
+        _hidden = full;
+        foreach (var pet in _pets) pet.Visible = !full;
+    }
+
+    [DllImport("shell32")] static extern int SHQueryUserNotificationState(out int state);
+
+    // ------------------------------------------------------------------ icon đang bị ăn
+
+    public bool IsEaten(DesktopIcon icon) => _pets.Any(p => p.Meals.Any(m => m.Name == icon.Name));
+
+    /// <summary>Giấu đúng những icon đang ở trong bụng cả đàn; những cái khác hiện lại.</summary>
+    public void HideIcons()
+    {
+        _sinceHide = 0;
+        DesktopIcons.Hide([.. _pets.SelectMany(p => p.Meals)]);
+    }
+
+    // ------------------------------------------------------------------ cửa sổ
+
+    public void ShowPanel()
+    {
+        _panel ??= new MainWindow(this, _icon);
+        if (_panel.WindowState == FormWindowState.Minimized) _panel.WindowState = FormWindowState.Normal;
+        _panel.Show();
+        _panel.Activate();
+    }
+
+    /// <summary>Gọi được từ luồng khác, khi người dùng mở chương trình thêm lần nữa.</summary>
+    public void AskForPanel() => Native.PostMessage(_mailAt, WM_PANEL, 0, 0);
+
+    public void ShowMenu() => _menu.Show(Cursor.Position);
+
+    /// <summary>Lần đầu đóng cửa sổ chính thì chỉ cho biết con vật vẫn còn đó và mở lại ở đâu.</summary>
+    public void PanelHidden()
+    {
+        if (_nest.Introduced) return;
+        _nest.Introduced = true;
+        Save();
+        _tray.ShowBalloonTip(6000, MainWindow.AppName, "Rắn vẫn ở ngoài màn hình. Bấm icon này để mở lại cửa sổ.", ToolTipIcon.None);
+    }
+
+    /// <summary>Mở cửa sổ nhỏ chọn màu cho con đang xem; nó đổi màu theo ngay trong lúc chọn.</summary>
+    public void PickColor()
+    {
+        if (_colors != null) { _colors.Activate(); return; }
+        var pet = Chosen;
+        var window = _colors = new ColorWindow(pet.State.SnakeColor, SnakePainter.NaturalColor, color =>
+        {
+            pet.TryColor(color);
+            _panel?.Reload();
+        });
+        var at = Cursor.Position;
+        var area = Screen.FromPoint(at).WorkingArea;
+        window.Location = new Point(Math.Clamp(at.X - window.Width / 2, area.Left, area.Right - window.Width),
+            Math.Clamp(at.Y - window.Height - 24, area.Top, area.Bottom - window.Height));
+        window.FormClosed += (_, _) =>
+        {
+            _colors = null;
+            if (window.Accepted(out var color)) { pet.State.SnakeColor = color; Save(); }
+            window.Dispose();
+        };
+        window.Show();
+    }
+
+    public void UseColor(int? color)
+    {
+        _colors?.Close();
+        Chosen.State.SnakeColor = color;
+        Chosen.TryColor(color);
+        Save();
+    }
+
+    public void UsePattern(Pattern pattern)
+    {
+        Chosen.State.Pattern = pattern;
+        Chosen.TryColor(Chosen.Paintjob);
+        Save();
+    }
+
+    public void Save()
+    {
+        _sinceSave = 0;
+        if (_nest.Save() || _saveFailed) return;
+        _saveFailed = true; // chỉ báo một lần
+        _tray.ShowBalloonTip(8000, MainWindow.AppName, "Không lưu được dữ liệu nuôi rắn: thư mục chứa Snake.exe không cho ghi file.", ToolTipIcon.Warning);
+    }
+
+    public void Quit()
+    {
+        if (!_running) return;
+        _running = false;
+#if TUNE
+        _tuner?.AskToKeep();
+        _tuner?.Dispose();
+#endif
+        _wake.Set();
+        _colors?.Close();
+        _panel?.Dispose();
+        foreach (var pet in _pets) pet.Depart();
+        DesktopIcons.ShowAll();
+        _nest.Save();
+        _tray.Visible = false;
+        _tray.Dispose();
+        _menu.Dispose();
+        _mail.DestroyHandle();
+        ExitThread();
+    }
+}

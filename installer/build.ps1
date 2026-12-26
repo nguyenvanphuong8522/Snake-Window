@@ -6,20 +6,23 @@ $out = Join-Path $root 'publish'
 $work = Join-Path $root 'obj\setup'
 New-Item -ItemType Directory -Force $out, $work | Out-Null
 
-$version = ([xml](Get-Content (Join-Path $root 'Snake.csproj'))).Project.PropertyGroup.Version
+$version = ([xml](Get-Content (Join-Path $root 'Snake.csproj'))).SelectSingleNode('//Version').InnerText
 if (-not $version) { throw 'Snake.csproj has no <Version>' }
 
 # Build into obj first: publish\Snake.exe may be running and locked.
 dotnet publish (Join-Path $root 'Snake.csproj') -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:DebugType=none -o "$work\app" -v q --nologo
 if ($LASTEXITCODE) { throw 'dotnet publish failed' }
 
+# The tuning window is for the author only. Stop if it ever ends up in the version other people get.
+if ([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("$work\app\Snake.exe")).Contains('TuneWindow')) { throw 'Snake.exe contains the tuning window' }
+
 $info = "$work\AssemblyInfo.cs"
 [IO.File]::WriteAllText($info, @"
 using System.Reflection;
 [assembly: AssemblyVersion("$version.0")]
 [assembly: AssemblyFileVersion("$version.0")]
-[assembly: AssemblyTitle("Snake Window Setup")]
-[assembly: AssemblyProduct("Snake Window")]
+[assembly: AssemblyTitle("Nu\u00F4i r\u1EAFn - Setup")]
+[assembly: AssemblyProduct("Nu\u00F4i r\u1EAFn")]
 "@)
 
 $csc = "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe"

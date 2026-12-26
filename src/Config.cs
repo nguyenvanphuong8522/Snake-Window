@@ -1,0 +1,54 @@
+using System.Diagnostics;
+
+namespace SnakePet;
+
+/// <summary>
+/// Mọi con số để chỉnh cho con vật. Sửa thẳng ở đây rồi build lại, hoặc chạy "dotnet run -c Tune" để kéo thử
+/// ngay lúc nó đang bò rồi bấm "Ghi vào mã nguồn". Bản phát hành (Release) không có bảng chỉnh, người chơi không đổi được.
+/// </summary>
+static class Config
+{
+    // Lớn lên
+    [Tune("Lớn lên", "Cỡ lúc mới nở", 0.4, 3, 0.05)] public static double NewbornSize = 1;      // 1 là cỡ chuẩn
+    [Tune("Lớn lên", "Cỡ tối đa", 1, 5, 0.05)] public static double AdultSize = 5;
+    [Tune("Lớn lên", "Số giờ để lớn được 63%", 1, 100, 1)] public static double GrowHours = 100;
+    [Tune("Lớn lên", "Một bữa bằng mấy giờ nuôi", 0, 5, 0.05)] public static double MealHours = 0.1; // tính cho icon cỡ vừa
+
+    // Sức ăn
+    [Tune("Sức ăn", "Ăn nhiều nhất mấy icon", 1, 6, 1)] public static int MostIcons = 3;        // con mới nở ăn 1 cái là no
+    [Tune("Sức ăn", "Lớn tới đâu thì ăn được 2", 0, 1, 0.01)] public static double SecondAt = 0.35; // số % hiện trong cửa sổ, 0.2 là 20%
+    [Tune("Sức ăn", "Lớn tới đâu thì ăn nhiều nhất", 0, 1, 0.01)] public static double ThirdAt = 0.7;
+    [Tune("Sức ăn", "Tốc độ trôi xuống bụng", 0.1, 4, 0.05)] public static float SlideSpeed = 0.7f; // đốt thân mỗi giây; số nhỏ thì trôi chậm
+    [Tune("Sức ăn", "Bao nhiêu giây thì tiêu hết", 5, 300, 1)] public static float DigestSeconds = 60; // tiêu xong thì icon hiện lại
+    [Tune("Sức ăn", "Bò nhanh cỡ nào lúc chưa tiêu", 0.1, 1, 0.05)] public static float FullSpeed = 0.35f; // so với lúc bụng rỗng; 1 là không chậm đi
+
+    // Động tác ăn, tính bằng giây. Từ ContactAt trở xuống là tính từ lúc siết xong.
+    [Tune("Động tác ăn (giây)", "Cuốn quanh icon", 0.5, 6, 0.1)] public static float WrapTime = 3f;
+    [Tune("Động tác ăn (giây)", "Siết", 0.2, 5, 0.1)] public static float SqueezeTime = 1.3f;
+    [Tune("Động tác ăn (giây)", "Miệng chạm icon lúc", 0.8, 4, 0.1)] public static float ContactAt = 1f;
+    [Tune("Động tác ăn (giây)", "Bắt đầu ngẩng đầu lúc", 0.8, 8, 0.1)] public static float RiseAt = 4.5f; // không sớm hơn ContactAt, để kịp ngoạm
+    [Tune("Động tác ăn (giây)", "Ngẩng trong bao lâu", 0.3, 6, 0.1)] public static float RiseTime = 5f;
+    [Tune("Động tác ăn (giây)", "Nuốt hết lúc", 1.3, 12, 0.1)] public static float SwallowAt = 7f;
+    [Tune("Động tác ăn (giây)", "Xong bữa lúc", 1.7, 15, 0.1)] public static float BiteTime = 10f;
+    [Tune("Động tác ăn (giây)", "Hàm nhích mấy lần", 1, 15, 1)] public static int JawSteps = 8;
+
+    // Chóng mặt
+    [Tune("Chóng mặt", "Choáng mấy giây (0 là tắt)", 0, 5, 0.1)] public static float DizzySeconds = 1f; // tính từ lúc đáp xuống
+    [Tune("Chóng mặt", "Vung nhanh cỡ nào thì choáng", 200, 3000, 50)] public static float DizzyThrow = 1000; // pixel mỗi giây
+    [Tune("Chóng mặt", "Xoay mấy vòng thì choáng", 0.3, 4, 0.1)] public static float DizzySpins = 0.8f;
+
+    // Chuyển động
+    [Tune("Chuyển động", "Tốc độ bò", 20, 400, 5)] public static float CrawlSpeed = 95; // pixel mỗi giây với con cỡ 1
+    [Tune("Chuyển động", "Trọng lực", 400, 6000, 100)] public static float Gravity = 2500f;
+}
+
+/// <summary>Tên và khoảng kéo của một số trong bảng chỉnh. Bản phát hành bỏ hẳn các nhãn này lúc biên dịch.</summary>
+[Conditional("TUNE"), AttributeUsage(AttributeTargets.Field)]
+sealed class TuneAttribute(string group, string name, double min, double max, double step) : Attribute
+{
+    public string Group => group;
+    public string Name => name;
+    public double Min => min;
+    public double Max => max;
+    public double Step => step;
+}
