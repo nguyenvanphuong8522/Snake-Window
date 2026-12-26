@@ -7,6 +7,12 @@ publish/
 save.json
 save.json.bak
 save.json.tmp
+save.edited.json
+save.20*.json
+
+# Dữ liệu của máy chủ xếp hạng khi chạy thử
+server/local.db*
+.wrangler/
 
 # IDE
 .vs/

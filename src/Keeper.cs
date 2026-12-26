@@ -36,11 +36,12 @@ sealed partial class Keeper : ApplicationContext
     readonly AutoResetEvent _wake = new(false);
     ColorWindow? _colors;
     MainWindow? _panel;
+    RankWindow? _board;
 
     volatile bool _running = true, _idle, _hidden, _asleep;
     int _pending;
     long _last = Stopwatch.GetTimestamp(), _frames;
-    float _sinceScan = 1, _sinceCheck = 1, _sinceSave, _sinceHide;
+    float _sinceScan = 1, _sinceCheck = 1, _sinceSave, _sinceHide, _sinceRank = 3500; // gửi điểm lần đầu sau khi mở chừng hai phút
     bool _saveFailed;
 
     public Keeper()
@@ -135,6 +136,29 @@ sealed partial class Keeper : ApplicationContext
         Wake();
     }
 
+    public bool Sound => _nest.Sound;
+    /// <summary>Lúc này có nên kêu không: đã bật tiếng, không bị che, và có người đang dùng máy.</summary>
+    public bool Audible => _audible && _nest.Sound;
+    bool _audible;
+
+    /// <summary>Bao nhiêu giây rồi không ai chạm chuột hay bàn phím.</summary>
+    static float Away()
+    {
+        var last = new LASTINPUTINFO { Size = 8 };
+        return GetLastInputInfo(ref last) == 0 ? 0 : (uint)(Environment.TickCount - last.Time) / 1000f;
+    }
+
+    struct LASTINPUTINFO { public uint Size; public int Time; }
+    [DllImport("user32")] static extern int GetLastInputInfo(ref LASTINPUTINFO last);
+
+    public void ToggleSound()
+    {
+        _nest.Sound = !_nest.Sound;
+        if (_nest.Sound) Hiss.Play(); // cho nghe thử luôn
+        else Hiss.Stop();
+        Save();
+    }
+
     public void Wake()
     {
         _idle = _asleep = false;
@@ -179,11 +203,25 @@ sealed partial class Keeper : ApplicationContext
         foreach (var pet in _pets) pet.Live(dt);
         _sinceSave += dt;
         if (_sinceSave >= 60) Save();
+        _sinceRank += dt;
+        if (_sinceRank >= 3600)
+        {
+            _sinceRank = 0;
+            if (Ranked && !_leavingRank && Cloud.Available) _ = SendScore(false); // lỗi mạng thì thôi, giờ sau gửi lại
+        }
+        _sinceOnline += dt;
+        if (_sinceOnline >= SaveOnlineEvery)
+        {
+            _sinceOnline = 0;
+            if (SignedIn && Cloud.Available) _ = SaveOnline();
+        }
         _sinceCheck += dt;
         if (_sinceCheck >= 1)
         {
             _sinceCheck = 0;
             CheckFullscreen();
+            _audible = _nest.Sound && Config.HissVolume > 0 && !_hidden && !_asleep && Away() < 120;
+            Hiss.Hold(_audible);
             GiveSpots();
             if (!_hidden) foreach (var pet in _pets) pet.StayOnTop();
         }
@@ -242,6 +280,61 @@ sealed partial class Keeper : ApplicationContext
         if (_panel.WindowState == FormWindowState.Minimized) _panel.WindowState = FormWindowState.Normal;
         _panel.Show();
         _panel.Activate();
+    }
+
+    // ------------------------------------------------------------------ xếp hạng
+
+    /// <summary>Đã tham gia bảng xếp hạng chưa. Chưa thì không có gì được gửi đi.</summary>
+    public bool Ranked => _nest.RankKey != null;
+    public string RankName => _nest.RankName ?? "";
+    Task _sending = Task.CompletedTask; // mọi lần gửi điểm còn dở
+    bool _leavingRank;
+
+    public void ShowRanking()
+    {
+        if (_board == null)
+        {
+            _board = new RankWindow(this, _icon);
+            _board.FormClosed += (_, _) => _board = null;
+        }
+        _board.Show();
+        _board.Activate();
+    }
+
+    public Task<Board> SendScore(bool view)
+    {
+        var sent = Ranking.Send(_nest.RankKey!, RankName, _nest.Get(0), view);
+        _sending = _sending.IsCompleted ? sent : Task.WhenAll(_sending, sent);
+        return sent;
+    }
+
+    /// <summary>Tham gia, hoặc đổi tên nếu đã tham gia. Chỉ nhớ lại khi máy chủ đã nhận.</summary>
+    public async Task<Board> JoinRanking(string name)
+    {
+        string key = _nest.RankKey ?? Ranking.NewKey();
+        var board = await Ranking.Send(key, name.Trim(), _nest.Get(0), true);
+        if (board.Me is not { } me) return board;
+        (_nest.RankKey, _nest.RankName) = (key, me.Name);
+        _sinceOnline = SaveOnlineEvery; // tài khoản cũng cần biết
+        Save();
+        return board;
+    }
+
+    public async Task<Board> LeaveRanking()
+    {
+        if (_nest.RankKey is not { } key) return await Ranking.Top();
+        _leavingRank = true;
+        try
+        {
+            await _sending; // điểm đang gửi dở mà tới sau lệnh xoá thì tên lại hiện lên bảng
+            var board = await Ranking.Leave(key);
+            if (board.Error != null) return board;
+            _nest.RankKey = null;
+            _sinceOnline = SaveOnlineEvery;
+            Save();
+        }
+        finally { _leavingRank = false; }
+        return await Ranking.Top();
     }
 
     /// <summary>Gọi được từ luồng khác, khi người dùng mở chương trình thêm lần nữa.</summary>
@@ -314,11 +407,16 @@ sealed partial class Keeper : ApplicationContext
 #endif
         _wake.Set();
         _colors?.Close();
+        _board?.Close();
+        _account?.Close();
         _panel?.Dispose();
         foreach (var pet in _pets) pet.Depart();
+        Hiss.Hold(false);
+        Hiss.Stop();
         DesktopIcons.ShowAll();
         _nest.Save();
         _tray.Visible = false;
+        SaveOnlineAtExit();
         _tray.Dispose();
         _menu.Dispose();
         _mail.DestroyHandle();

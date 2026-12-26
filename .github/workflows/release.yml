@@ -36,7 +36,14 @@ jobs:
 
           **Cài đặt:** tải `Snake-Setup.exe` bên dưới rồi chạy. Đang có bản cũ thì nó tự thay bằng bản mới và giữ nguyên dữ liệu nuôi.
 
-          - Cần Windows 10 hoặc 11 (64-bit) và [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0).
+          **Có gì mới từ 1.11.0**
+          - Tài khoản: sang máy khác đăng nhập là nuôi tiếp đúng con rắn. Không bắt buộc. Quên mật khẩu thì không lấy lại được nên bạn nhớ kỹ nhé.
+          - Bảng xếp hạng: rắn nào được nuôi lâu nhất. Chỉ khi bấm Tham gia thì biệt danh, tuổi, cỡ và số bữa mới được gửi đi.
+          - Rắn kêu xì khi thè lưỡi, tắt được bằng nút loa.
+          - Ăn và bò mượt hơn.
+
+          **Lưu ý**
+          - Cần Windows 10 hoặc 11 (64-bit), không phải cài thêm gì khác.
           - File chưa có chữ ký số nên Windows có thể hiện cảnh báo SmartScreen. Bấm **More info > Run anyway** để chạy tiếp.
           EOF
           gh release create "$GITHUB_REF_NAME" publish/Snake-Setup.exe --verify-tag --title "Nuôi rắn ${GITHUB_REF_NAME#v}" --notes-file notes.md

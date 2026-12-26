@@ -12,7 +12,7 @@ sealed unsafe partial class PetWindow : Form
     readonly Canvas _canvas = new();
     readonly nint _hwnd;
     float _due;     // đã bao lâu chưa tới lượt vẽ
-    bool _leaving;
+    bool _leaving, _tongue;
 
     public PetState State { get; }
     public Snake Snake { get; }
@@ -96,6 +96,10 @@ sealed unsafe partial class PetWindow : Form
         for (float left = Math.Min(dt, 0.2f); left > 0; left -= 0.05f) Snake.Step(Math.Min(left, 0.05f), world);
         Idle = (Snake.Resting && !SnakePainter.Licking(Snake.Time) || Snake.Asleep) && Vector2.Distance(head, Snake.Nodes[0]) + Vector2.Distance(tail, Snake.Nodes[^1]) < 1; // cửa sổ bị kéo thì vẽ đủ nhịp
         Render();
+
+        bool tongue = !Snake.Asleep && !Snake.Dizzy && Snake.JawAngle < 0.002f && SnakePainter.Licking(Snake.Time);
+        if (tongue && !_tongue && _keeper.Audible) Hiss.Play();
+        _tongue = tongue;
     }
 
     public void StayOnTop()

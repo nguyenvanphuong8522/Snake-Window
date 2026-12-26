@@ -1,0 +1,16 @@
+name = "nuoi-ran-xep-hang"
+main = "worker.js"
+compatibility_date = "2026-09-01"
+workers_dev = false
+routes = [{ pattern = "ran.nvphuong.io.vn", custom_domain = true }]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "nuoi-ran"
+database_id = "4e1b48f1-4813-4ace-9a0a-8b663a1efdfb"
+
+# Mỗi địa chỉ mạng gọi nhiều nhất 30 lượt một phút.
+[[ratelimits]]
+name = "LIMIT"
+namespace_id = "1001"
+simple = { limit = 30, period = 60 }

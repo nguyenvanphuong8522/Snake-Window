@@ -25,7 +25,7 @@ static class Config
     // Động tác ăn, tính bằng giây. Từ ContactAt trở xuống là tính từ lúc siết xong.
     [Tune("Động tác ăn (giây)", "Cuốn quanh icon", 0.5, 6, 0.1)] public static float WrapTime = 3f;
     [Tune("Động tác ăn (giây)", "Siết", 0.2, 5, 0.1)] public static float SqueezeTime = 1.3f;
-    [Tune("Động tác ăn (giây)", "Miệng chạm icon lúc", 0.8, 4, 0.1)] public static float ContactAt = 1f;
+    [Tune("Động tác ăn (giây)", "Miệng chạm icon lúc", 0.8, 4, 0.1)] public static float ContactAt = 0.8f;
     [Tune("Động tác ăn (giây)", "Bắt đầu ngẩng đầu lúc", 0.8, 8, 0.1)] public static float RiseAt = 4.5f; // không sớm hơn ContactAt, để kịp ngoạm
     [Tune("Động tác ăn (giây)", "Ngẩng trong bao lâu", 0.3, 6, 0.1)] public static float RiseTime = 5f;
     [Tune("Động tác ăn (giây)", "Nuốt hết lúc", 1.3, 12, 0.1)] public static float SwallowAt = 7f;
@@ -36,6 +36,17 @@ static class Config
     [Tune("Chóng mặt", "Choáng mấy giây (0 là tắt)", 0, 5, 0.1)] public static float DizzySeconds = 1f; // tính từ lúc đáp xuống
     [Tune("Chóng mặt", "Vung nhanh cỡ nào thì choáng", 200, 3000, 50)] public static float DizzyThrow = 1000; // pixel mỗi giây
     [Tune("Chóng mặt", "Xoay mấy vòng thì choáng", 0.3, 4, 0.1)] public static float DizzySpins = 0.8f;
+
+    // Thè lưỡi
+    [Tune("Thè lưỡi", "Trung bình mấy giây thè một lần", 1, 60, 0.1)] public static float LickEvery = 5f;
+    [Tune("Thè lưỡi", "Mỗi lần thè khoảng mấy giây", 0.3, 4, 0.05)] public static float LickTime = 1f;
+
+    // Âm thanh
+    [Tune("Âm thanh", "Tiếng xì khi thè lưỡi to cỡ nào (0 là tắt)", 0, 1, 0.01)] public static float HissVolume = 0.1f;
+    [Tune("Âm thanh", "Kiểu xì: 0 êm, 1 gắt, 2 trầm", 0, 2, 1)] public static int HissKind = 1;
+
+    /// <summary>Địa chỉ máy chủ xếp hạng (thư mục server). Để trống thì trò chơi không có phần xếp hạng.</summary>
+    public static string RankServer = "https://ran.nvphuong.io.vn";
 
     // Chuyển động
     [Tune("Chuyển động", "Tốc độ bò", 20, 400, 5)] public static float CrawlSpeed = 95; // pixel mỗi giây với con cỡ 1

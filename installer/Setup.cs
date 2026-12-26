@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.IO.Compression;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
@@ -38,6 +39,8 @@ namespace SnakeSetup
                 else if (Starts(a, "/key=")) setup.Key = a.Substring(5);
             }
 
+            if (!Installer.HasProgram) uninstall = true; // Uninstall.exe không mang theo con rắn nên chỉ biết gỡ
+
             if (silent)
             {
                 try
@@ -63,7 +66,7 @@ namespace SnakeSetup
     sealed class Installer
     {
         const string UninstallRoot = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\";
-        static readonly string[] DataFiles = { "save.json", "save.json.bak", "save.old.json" };
+        static readonly string[] DataFiles = { "save.json", "save.json.bak", "save.old.json", "save.edited.json" };
 
         // Chỗ này không cần quyền admin, và con vật ghi được file lưu ngay cạnh exe.
         public string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Programs\SnakeWindow");
@@ -75,6 +78,8 @@ namespace SnakeSetup
         public const string AppName = "Nuôi rắn";
         string Shortcut { get { return Path.Combine(Desktop, AppName + ".lnk"); } }
         string OldShortcut { get { return Path.Combine(Desktop, "Snake Window.lnk"); } } // tên cho tới bản 1.5
+        /// <summary>Bộ cài thì có con rắn nén bên trong, Uninstall.exe thì không.</summary>
+        public static bool HasProgram { get { return Assembly.GetExecutingAssembly().GetManifestResourceInfo("Snake.exe.gz") != null; } }
         static string Self { get { return Assembly.GetExecutingAssembly().Location; } }
 
         public static string NewVersion { get { return Assembly.GetExecutingAssembly().GetName().Version.ToString(3); } }
@@ -96,8 +101,12 @@ namespace SnakeSetup
 
             // Giải nén trước khi đụng tới bản cũ: đĩa đầy hay file hỏng thì bản cũ vẫn còn nguyên.
             string fresh = Exe + ".new", old = Exe + ".old";
-            using (var from = Assembly.GetExecutingAssembly().GetManifestResourceStream("Snake.exe"))
-            using (var to = File.Create(fresh)) from.CopyTo(to);
+            try
+            {
+                using (var from = new GZipStream(Assembly.GetExecutingAssembly().GetManifestResourceStream("Snake.exe.gz"), CompressionMode.Decompress))
+                using (var to = File.Create(fresh)) from.CopyTo(to, 1 << 20);
+            }
+            catch { File.Delete(fresh); throw; } // đĩa đầy thì đừng để lại file dở
 
             string portable = CloseRunning();
             ImportData(portable);
@@ -116,7 +125,11 @@ namespace SnakeSetup
             }
             Retry(() => File.Delete(old));
 
-            if (!SamePath(Self, Uninstaller)) Retry(() => File.Copy(Self, Uninstaller, true));
+            Retry(() =>
+            {
+                using (var from = Assembly.GetExecutingAssembly().GetManifestResourceStream("Uninstall.exe"))
+                using (var to = File.Create(Uninstaller)) from.CopyTo(to);
+            });
             Directory.CreateDirectory(Desktop);
             ShellLink.Create(Shortcut, Exe, Dir, "Con vật nuôi bò trên màn hình");
             ShellLink.Remove(OldShortcut);
@@ -135,7 +148,13 @@ namespace SnakeSetup
             ShellLink.Remove(Shortcut);
             ShellLink.Remove(OldShortcut);
             Registry.CurrentUser.DeleteSubKeyTree(UninstallRoot + Key, false);
-            if (purge) foreach (string f in DataFiles) File.Delete(Path.Combine(Dir, f));
+            if (purge)
+            {
+                foreach (string f in DataFiles) File.Delete(Path.Combine(Dir, f));
+                foreach (string f in Directory.GetFiles(Dir, "save.20*.json")) File.Delete(f); // những con đã cất đi khi đổi tài khoản
+                using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Snake\Growth", true)) // xem Seal.cs
+                    if (k != null) k.DeleteValue(Dir.TrimEnd('\\', '/').ToLowerInvariant(), false);
+            }
 
             // File đang chạy không tự xoá được: nhờ cmd xoá sau khi thoát. rmdir chỉ xoá thư mục rỗng nên dữ liệu giữ lại vẫn an toàn.
             if (SamePath(Self, Uninstaller))

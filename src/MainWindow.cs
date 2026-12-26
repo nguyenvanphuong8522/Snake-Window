@@ -12,7 +12,8 @@ sealed class MainWindow : Form
 
     readonly Keeper _keeper;
     readonly Scene _scene;
-    readonly Pill _rest, _more, _skins, _quit;
+    readonly Pill _rest, _more, _skins, _ranks, _account;
+    readonly Speaker _sound;
     readonly Label _ageTitle, _age, _mealsTitle, _meals, _grownTitle, _grown, _color, _pattern, _hint;
     readonly List<Swatch> _swatches = [];
     readonly Skein[] _skeins = [new(), new()]; // chỉ bày hai vân, các vân khác nằm sau nút "Khác…"
@@ -63,8 +64,15 @@ sealed class MainWindow : Form
         _skins.Click += (_, _) => PickPattern();
         Controls.Add(_skins);
         _hint = AddLabel($"Kéo icon ngoài desktop vào con rắn để cho ăn.\nIcon càng to, rắn càng mau lớn.", Notice);
-        _quit = AddPill("Thoát hẳn", () => _keeper.Quit());
-        foreach (var quiet in (Pill[])[_more, _skins, _quit]) quiet.Fill = Track;
+        _sound = new Speaker(_scene);
+        _sound.Click += (_, _) => { _keeper.ToggleSound(); Reload(); };
+        _scene.Controls.Add(_sound);
+        _ranks = AddPill("Xếp hạng", () => _keeper.ShowRanking());
+        _ranks.Trophy = true;
+        _account = AddPill("Tài khoản", () => _keeper.ShowAccount());
+        _account.Person = true;
+        _ranks.Visible = _account.Visible = Cloud.Available;
+        foreach (var quiet in (Pill[])[_more, _skins, _ranks, _account]) quiet.Fill = Track;
 
         _clock.Tick += (_, _) => Tick();
         Arrange(DeviceDpi / 96f);
@@ -114,10 +122,11 @@ sealed class MainWindow : Form
         Font text = Face("Segoe UI", 13), small = Face("Segoe UI", 12), strong = Face("Segoe UI Semibold", 16), big = Face("Segoe UI Semibold", 19);
 
         SuspendLayout();
-        ClientSize = new Size(Px(360), Px(526));
+        ClientSize = new Size(Px(360), Px(Cloud.Available ? 526 : 478));
         Font = text;
         _scene.Bounds = Box(0, 0, 360, 190);
         _scene.Scale_ = k;
+        _sound.Bounds = Box(320, 12, 28, 28);
 
         _color.TextAlign = _pattern.TextAlign = ContentAlignment.MiddleLeft;
         (Label Title, Label Value)[] facts = [(_ageTitle, _age), (_mealsTitle, _meals), (_grownTitle, _grown)];
@@ -144,7 +153,8 @@ sealed class MainWindow : Form
 
         _hint.Bounds = Box(16, 426, 328, 38);
         _hint.Font = small;
-        _quit.Bounds = Box(120, 474, 120, 36);
+        _ranks.Bounds = Box(24, 474, 152, 36);
+        _account.Bounds = Box(184, 474, 152, 36);
         ResumeLayout();
         foreach (var font in old) font.Dispose();
         Invalidate();
@@ -203,6 +213,10 @@ sealed class MainWindow : Form
         Write(_meals, $"{state.Meals} bữa");
         Write(_grown, $"{grown * 100:0}%");
         Write(_rest, _keeper.Resting ? "Gọi dậy" : "Cho ngủ");
+
+        _sound.On = _keeper.Sound;
+        string tip = _keeper.Sound ? "Tắt tiếng xì" : "Bật tiếng xì";
+        if (_sound.AccessibleName != tip) _tips.SetToolTip(_sound, _sound.AccessibleName = tip);
 
         int? color = _keeper.Chosen.Paintjob;
         foreach (var s in _swatches) s.Chosen = s.Rgb == color;
@@ -300,7 +314,7 @@ sealed class MainWindow : Form
     }
 }
 
-/// <summary>Nút bo tròn. Nút ngủ có thêm hình mặt trăng hoặc mặt trời theo Night.</summary>
+/// <summary>Nút bo tròn. Nút ngủ có thêm hình mặt trăng hoặc mặt trời theo Night, nút xếp hạng có hình cúp, nút tài khoản có hình người.</summary>
 sealed class Pill : Button
 {
     Color _fill = Color.Gray;
@@ -314,6 +328,8 @@ sealed class Pill : Button
     }
 
     public Color Fill { set { if (_fill == value) return; _fill = value; Invalidate(); } }
+    public bool Trophy { get; set; }
+    public bool Person { get; set; }
 
     /// <summary>0 là đang thức (vẽ mặt trăng), 1 là đang ngủ (vẽ mặt trời); âm là không vẽ hình.</summary>
     public float Night { set { if (_night == value) return; _night = value; Invalidate(); } }
@@ -363,9 +379,40 @@ sealed class Pill : Button
         var color = Enabled ? ForeColor : MainWindow.Mix(ForeColor, back, 0.55f);
         const TextFormatFlags Flags = TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine;
         var size = TextRenderer.MeasureText(g, Text, Font, Size, Flags);
-        int glyph = _night < 0 ? 0 : (int)(Height * 0.42f), gap = glyph / 2, x = (Width - size.Width - glyph - (glyph > 0 ? gap : 0)) / 2;
-        if (glyph > 0) Glyph(g, new RectangleF(x, (Height - glyph) / 2f, glyph, glyph), color, fill);
+        int glyph = Trophy || Person ? (int)(Height * 0.5f) : _night < 0 ? 0 : (int)(Height * 0.42f), gap = glyph / 2, x = (Width - size.Width - glyph - (glyph > 0 ? gap : 0)) / 2;
+        var spot = new RectangleF(x, (Height - glyph) / 2f, glyph, glyph);
+        if (Trophy) Cup(g, spot);
+        else if (Person) Head(g, spot);
+        else if (glyph > 0) Glyph(g, spot, color, fill);
         TextRenderer.DrawText(g, Text, Font, new Rectangle(x + (glyph > 0 ? glyph + gap : 0), 0, size.Width + 2, Height - 1), color, Flags);
+    }
+
+    static void Cup(Graphics g, RectangleF r)
+    {
+        float X(float x) => r.X + r.Width * x;
+        float Y(float y) => r.Y + r.Height * y;
+        var gold = Color.FromArgb(222, 154, 32);
+        using var brush = new SolidBrush(gold);
+        using var line = new Pen(gold, r.Width * 0.09f);
+        g.DrawArc(line, X(0.06f), Y(0.12f), r.Width * 0.36f, r.Height * 0.36f, 80, 200);  // hai quai
+        g.DrawArc(line, X(0.58f), Y(0.12f), r.Width * 0.36f, r.Height * 0.36f, -100, 200);
+        using var bowl = new GraphicsPath();
+        bowl.AddLine(X(0.22f), Y(0.04f), X(0.78f), Y(0.04f));
+        bowl.AddBezier(X(0.78f), Y(0.04f), X(0.78f), Y(0.42f), X(0.68f), Y(0.6f), X(0.5f), Y(0.66f));
+        bowl.AddBezier(X(0.5f), Y(0.66f), X(0.32f), Y(0.6f), X(0.22f), Y(0.42f), X(0.22f), Y(0.04f));
+        g.FillPath(brush, bowl);
+        g.FillRectangle(brush, X(0.44f), Y(0.6f), r.Width * 0.12f, r.Height * 0.24f);
+        g.FillRectangle(brush, X(0.27f), Y(0.82f), r.Width * 0.46f, r.Height * 0.14f);
+    }
+
+    static void Head(Graphics g, RectangleF r)
+    {
+        using var brush = new SolidBrush(Color.FromArgb(62, 146, 84));
+        g.FillEllipse(brush, r.X + r.Width * 0.28f, r.Y + r.Height * 0.02f, r.Width * 0.44f, r.Height * 0.44f);
+        using var body = new GraphicsPath();
+        body.AddArc(r.X + r.Width * 0.08f, r.Y + r.Height * 0.54f, r.Width * 0.84f, r.Height * 0.84f, 180, 180);
+        body.CloseFigure();
+        g.FillPath(brush, body);
     }
 
     void Glyph(Graphics g, RectangleF r, Color color, Color behind)
@@ -386,6 +433,84 @@ sealed class Pill : Button
             var (sin, cos) = MathF.SinCos(i * MathF.PI / 4);
             g.DrawLine(ray, cx + cos * half * 0.72f, cy + sin * half * 0.72f, cx + cos * half * 0.98f, cy + sin * half * 0.98f);
         }
+    }
+}
+
+/// <summary>Nút tròn nhỏ nằm trên một bức vẽ; nền phía sau được vẽ lại để góc nút không lộ ô vuông.</summary>
+abstract class RoundIcon : Button
+{
+    readonly Action<Graphics> _behind;
+    bool _over;
+
+    protected RoundIcon(Action<Graphics> behind)
+    {
+        _behind = behind;
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
+        Cursor = Cursors.Hand;
+    }
+
+    protected virtual Color Ink => Color.FromArgb(38, 48, 38);
+    protected virtual Color Chip(int alpha) => Color.FromArgb(alpha, Color.White);
+    /// <summary>Vẽ hình trong khung 1 x 1; nét được phóng theo cỡ nút.</summary>
+    protected abstract void Draw(Graphics g, Brush brush, Pen line);
+
+    protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); _over = true; Invalidate(); }
+    protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); _over = false; Invalidate(); }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.TranslateTransform(-Left, -Top);
+        _behind(g);
+        g.ResetTransform();
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        float s = Width;
+        using (var back = new SolidBrush(Chip(_over ? 255 : 210))) g.FillEllipse(back, 0.5f, 0.5f, s - 1.5f, s - 1.5f);
+        var ink = Enabled ? Ink : Color.FromArgb(110, Ink);
+        if (Focused && ShowFocusCues)
+        {
+            using var ring = new Pen(ink, s * 0.05f) { DashStyle = DashStyle.Dot };
+            g.DrawEllipse(ring, s * 0.07f, s * 0.07f, s * 0.84f, s * 0.84f);
+        }
+        using var brush = new SolidBrush(ink);
+        using var line = new Pen(ink, 0.065f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+        g.ScaleTransform(s, s);
+        Draw(g, brush, line);
+        g.ResetTransform();
+    }
+}
+
+/// <summary>Nút loa: bật thì có sóng âm, tắt thì có dấu gạch chéo.</summary>
+sealed class Speaker(Scene scene) : RoundIcon(scene.Sky)
+{
+    bool _on = true;
+    public bool On { set { if (_on == value) return; _on = value; Invalidate(); } }
+    protected override Color Ink => scene.Ink;
+    protected override Color Chip(int alpha) => scene.Chip(alpha);
+
+    protected override void Draw(Graphics g, Brush brush, Pen line)
+    {
+        g.FillPolygon(brush, (PointF[])[new(0.24f, 0.41f), new(0.34f, 0.41f), new(0.49f, 0.28f), new(0.49f, 0.7f), new(0.34f, 0.57f), new(0.24f, 0.57f)]);
+        if (_on)
+        {
+            g.DrawArc(line, 0.44f, 0.38f, 0.2f, 0.22f, -55, 110);
+            g.DrawArc(line, 0.42f, 0.28f, 0.35f, 0.42f, -55, 110);
+        }
+        else
+        {
+            g.DrawLine(line, 0.59f, 0.41f, 0.74f, 0.57f);
+            g.DrawLine(line, 0.74f, 0.41f, 0.59f, 0.57f);
+        }
+    }
+}
+
+/// <summary>Nút tải lại: mũi tên vòng tròn.</summary>
+sealed class Reloader(Action<Graphics> behind) : RoundIcon(behind)
+{
+    protected override void Draw(Graphics g, Brush brush, Pen line)
+    {
+        g.DrawArc(line, 0.3f, 0.31f, 0.4f, 0.4f, -15, 280);
+        g.FillPolygon(brush, (PointF[])[new(0.48f, 0.19f), new(0.48f, 0.43f), new(0.67f, 0.31f)]);
     }
 }
 
@@ -485,13 +610,15 @@ sealed class Scene : Control
 
     public Scene() => SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.Opaque, true);
 
-    public float Night { set { if (_night == value) return; _night = value; Invalidate(); } }
+    public float Night { set { if (_night == value) return; _night = value; Invalidate(true); } }
+    public Color Ink => MainWindow.Mix(Color.FromArgb(38, 48, 38), Color.White, _night);
+    public Color Chip(int alpha) => Color.FromArgb(alpha, MainWindow.Mix(Color.White, Color.FromArgb(18, 22, 48), _night));
     public float Scale_ { set { if (_scale == value) return; _scale = value; _model = null; } }
 
     public void Show(float age, int? color, Pattern pattern, bool asleep, string status)
     {
         if (_model != null && MathF.Abs(_model.Age - age) < 0.01f && _painter.Paintjob == color && _painter.Pattern == pattern && _asleep == asleep && _status == status) return;
-        _model ??= Pose();
+        _model ??= Pose(_scale * 1.2f);
         _model.Grow(1, age);
         _model.Rest(asleep);
         (_painter.Paintjob, _painter.Pattern) = (color, pattern);
@@ -502,11 +629,11 @@ sealed class Scene : Control
     }
 
     /// <summary>Cho một con mẫu bò tới góc rồi khoanh lại trong một thế giới riêng, chỉ để lấy dáng.</summary>
-    Snake Pose()
+    public static Snake Pose(float scale)
     {
         var world = new World();
         world.AddScreen(new Box(0, 0, 3000, 2000));
-        var model = new Snake(_scale * 1.2f, new System.Numerics.Vector2(2700, 1900), Skin.Snake, 1, 5);
+        var model = new Snake(scale, new System.Numerics.Vector2(2700, 1900), Skin.Snake, 1, 5);
         world.Build(model.Radius * 2.4f);
         model.Rest(true);
         for (int i = 0; i < 60 * 40 && !model.Asleep; i++) model.Step(1 / 60f, world);
@@ -537,26 +664,33 @@ sealed class Scene : Control
         Invalidate();
     }
 
-    protected override void OnPaint(PaintEventArgs e)
+    /// <summary>Bầu trời, sao, mặt trời hoặc mặt trăng.</summary>
+    public void Sky(Graphics g)
     {
-        var g = e.Graphics;
         float k = _scale, w = Width, h = Height;
         Color top = MainWindow.Mix(Color.FromArgb(176, 220, 236), Color.FromArgb(24, 30, 62), _night), low = MainWindow.Mix(Color.FromArgb(238, 246, 222), Color.FromArgb(74, 82, 130), _night);
         using (var sky = new LinearGradientBrush(new RectangleF(0, -1, w, h + 2), top, low, LinearGradientMode.Vertical)) g.FillRectangle(sky, 0, 0, w, h);
         g.SmoothingMode = SmoothingMode.AntiAlias;
 
         // Sao hiện dần; mặt trời lặn xuống sau đồi thì mặt trăng mọc lên.
-        (float X, float Y, float R)[] stars = [(40, 62, 1.4f), (78, 34, 1.1f), (118, 78, 1), (150, 26, 1.5f), (206, 50, 1), (236, 22, 1.3f), (330, 92, 1.2f), (24, 110, 1), (262, 86, 1)];
+        (float X, float Y, float R)[] stars = [(40, 62, 1.4f), (78, 34, 1.1f), (118, 78, 1), (150, 26, 1.5f), (206, 50, 1), (236, 22, 1.3f), (330, 92, 1.2f), (24, 110, 1), (316, 60, 1)];
         using (var star = new SolidBrush(Color.FromArgb((int)(220 * _night), 255, 250, 225)))
             foreach (var s in stars) g.FillEllipse(star, (s.X - s.R) * k, (s.Y - s.R) * k, 2 * s.R * k, 2 * s.R * k);
-        Disc(g, 300 * k, (46 + 160 * _night) * k, 19 * k, Color.FromArgb(255, 206, 92));
+        Disc(g, 270 * k, (46 + 160 * _night) * k, 19 * k, Color.FromArgb(255, 206, 92));
         float moon = (46 + 160 * (1 - _night)) * k;
-        Disc(g, 300 * k, moon, 17 * k, Color.FromArgb(246, 240, 214));
+        Disc(g, 270 * k, moon, 17 * k, Color.FromArgb(246, 240, 214));
         using (var crater = new SolidBrush(Color.FromArgb(226, 218, 186)))
         {
-            g.FillEllipse(crater, 292 * k, moon - 8 * k, 7 * k, 7 * k);
-            g.FillEllipse(crater, 303 * k, moon + 1 * k, 5 * k, 5 * k);
+            g.FillEllipse(crater, 262 * k, moon - 8 * k, 7 * k, 7 * k);
+            g.FillEllipse(crater, 273 * k, moon + 1 * k, 5 * k, 5 * k);
         }
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        float k = _scale, w = Width;
+        Sky(g);
         Hill(g, -70, 148, 260, 140, MainWindow.Mix(Color.FromArgb(190, 222, 156), Color.FromArgb(52, 66, 98), _night));
         Hill(g, 170, 152, 280, 140, MainWindow.Mix(Color.FromArgb(178, 214, 142), Color.FromArgb(46, 60, 90), _night));
         Hill(g, -60, 164, 480, 150, MainWindow.Mix(Color.FromArgb(146, 194, 106), Color.FromArgb(36, 50, 74), _night));
@@ -576,8 +710,8 @@ sealed class Scene : Control
         using var font = new Font("Segoe UI Semibold", 12.5f * k, GraphicsUnit.Pixel);
         var size = g.MeasureString(_status, font);
         var chip = new RectangleF(12 * k, 12 * k, size.Width + 16 * k, 24 * k);
-        Pill.FillRound(g, chip, 12 * k, Color.FromArgb(210, MainWindow.Mix(Color.White, Color.FromArgb(18, 22, 48), _night)));
-        using var ink = new SolidBrush(MainWindow.Mix(Color.FromArgb(38, 48, 38), Color.White, _night));
+        Pill.FillRound(g, chip, 12 * k, Chip(210));
+        using var ink = new SolidBrush(Ink);
         g.DrawString(_status, font, ink, chip.X + 8 * k, chip.Y + (chip.Height - size.Height) / 2);
     }
 

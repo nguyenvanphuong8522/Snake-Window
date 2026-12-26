@@ -12,7 +12,7 @@ static class Program
         if (!first)
         {
 #if TUNE
-            MessageBox.Show("Con rắn đang nuôi vẫn đang chạy. Bấm Thoát hẳn ở cửa sổ của nó rồi mở lại bảng chỉnh.", "Bảng chỉnh số");
+            MessageBox.Show("Con rắn đang nuôi vẫn đang chạy. Bấm chuột phải vào nó, chọn Thoát, rồi mở lại bảng chỉnh.", "Bảng chỉnh số");
             return;
 #else
             // Chỉ chạy một chương trình: mở lần nữa thì hiện cửa sổ của đàn đang chạy.

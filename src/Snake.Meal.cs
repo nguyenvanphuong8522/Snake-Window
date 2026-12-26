@@ -47,10 +47,11 @@ public sealed partial class Snake
     {
         get
         {
-            float gate = JawLength * MathF.Cos(JawAngle / 2);
-            return gate + FoodSize.Y / 2 - Engulfed * (FoodSize.Y + gate - CheekDepth);
+            return JawLength * MathF.Cos(JawAngle / 2) + FoodSize.Y / 2 - Sunk;
         }
     }
+    /// <summary>Con mồi đã lún vào miệng bao xa, kể từ lúc vừa chạm chót mõm.</summary>
+    float Sunk => Engulfed * (FoodSize.Y + JawLength * MathF.Cos(JawAngle / 2) - CheekDepth);
 
     /// <summary>Phần con mồi đã nằm trong miệng, 0..1.</summary>
     public float Engulfed { get; private set; }
@@ -306,14 +307,18 @@ public sealed partial class Snake
         float bend = Smooth((_eatTime - Config.WrapTime * 0.8f) / 0.8f) * (1 - Smooth((_biteTime - Config.RiseAt) / Config.RiseTime)); // ngoạm chặt rồi thì vừa ngẩng đầu vừa nuốt
 
         // Há miệng, úp xuống ngoạm lấy, rồi hai hàm thay nhau nhích từng nấc kéo con mồi vào trong.
+        // Hàm và con mồi cùng nhích, cùng dừng: không có lúc nào hàm động mà con mồi đứng yên.
         float steps = Math.Clamp((_biteTime - Config.ContactAt) / (Config.SwallowAt - Config.ContactAt), 0, 1) * Config.JawSteps, step = MathF.Floor(steps);
-        Engulfed = Math.Min(1, (step + Smooth((steps - step) / 0.7f)) / Config.JawSteps);
-        Chew = steps > 0 && steps < Config.JawSteps ? MathF.Sin(steps * MathF.PI) : 0;
+        float tug = Math.Min(1, (steps - step) / 0.8f), part = MathF.Sin(tug * MathF.PI);
+        part *= part; // hàm nới ra rồi khép lại trong một nấc
+        Engulfed = Math.Min(1, (step + Smooth(tug)) / Config.JawSteps);
+        Chew = step % 2 == 0 ? part : -part;
         float wide = 2 * MathF.Asin(Math.Min(0.8f, _foodWidth * 0.52f / JawLength)); // vừa đủ cho con mồi lọt qua
-        JawAngle = wide * Smooth((_biteTime - 0.3f) / 0.5f) * (1 - Smooth((_biteTime - Config.SwallowAt + 0.45f) / 0.8f)) * (1 + 0.07f * Chew + 0.2f * MathF.Sin(Engulfed * MathF.PI));
+        JawAngle = wide * Smooth((_biteTime - 0.3f) / 0.5f) * (1 - Smooth((_biteTime - Config.SwallowAt + 0.45f) / 0.8f)) * (1 + 0.12f * part + 0.2f * MathF.Sin(Engulfed * MathF.PI));
         float above = 0.5f * _foodWidth * (1 - Smooth((_biteTime - 0.65f) / (Config.ContactAt - 0.65f)));
         // Chót mõm chạm đất thì đầu dừng lại; mẩu cuối cùng trôi nốt vào trong miệng.
         float lift = Math.Max(0, JawLength * MathF.Cos(JawAngle / 2) + 0.15f * _radius - FoodDepth - _foodWidth / 2);
+        lift = Math.Max(lift, 0.75f * Sunk); // mỗi nấc chủ yếu là con mồi được kéo lên, cái đầu chỉ trùm xuống thêm một chút
         // Vừa ngoạm tới là họng đã phình đón con mồi; ngậm thêm tới đâu thì chỗ phình to ra và lùi dần xuống cổ tới đó.
         if (!_swallowed) _gulp = new Morsel(0, NodeAt(JawLength * (-0.2f - 0.4f * Engulfed)), Smooth((_biteTime - Config.ContactAt + 0.1f) / 0.35f) * (0.75f + 0.25f * Smooth(Engulfed * 1.5f)), _portion);
         ArrangeMeal(bend, grip, -lift - above - FoodDepth);

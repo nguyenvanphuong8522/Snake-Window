@@ -93,9 +93,7 @@ sealed unsafe class SnakePainter : IDisposable
     {
         int w = box.Width, h = box.Height;
         canvas.Reserve(w, h);
-        for (int y = 0; y < h; y++) new Span<uint>(canvas.Pixels + y * canvas.Stride, w).Clear();
         if (_cells.Length < w * h) _cells = new Cell[w * h * 5 / 4];
-        Array.Clear(_cells, 0, w * h);
 
         Dye(snake.Skin, snake.Age);
         for (int i = 0; i < _snakeShape.Length; i++) _snakeShape[i] = Vector3.Lerp(SnakeYoung[i], SnakeOld[i], _age);
@@ -106,6 +104,45 @@ sealed unsafe class SnakePainter : IDisposable
         _headRadius = snake.Radius * snake.HeadScale;
         snake.Rolls.CopyTo(_roll);
         Outline(snake, new Vector2(box.X, box.Y));
+
+        float jaw = _jaw;
+        if (jaw is 0 or >= NearlyShut) { Draw(canvas, snake, box); return; }
+        // Hai hàm sắp chạm nhau thì viền và lợi của chúng dồn thành một vệt sẫm: cho hình miệng đóng hiện dần đè lên, để không đổi hình đột ngột.
+        _jaw = 0;
+        Draw(canvas, snake, box);
+        if (_shut.Length < w * h) _shut = new uint[w * h * 5 / 4];
+        for (int y = 0; y < h; y++) new Span<uint>(canvas.Pixels + y * canvas.Stride, w).CopyTo(_shut.AsSpan(y * w));
+        _jaw = jaw;
+        Draw(canvas, snake, box);
+        uint open = (uint)(256 * Ease(jaw / NearlyShut));
+        for (int y = 0; y < h; y++)
+        {
+            uint* row = canvas.Pixels + y * canvas.Stride;
+            for (int x = 0; x < w; x++)
+            {
+                uint a = row[x], b = _shut[y * w + x];
+                if (a != b) row[x] = Mix(a, b, open);
+            }
+        }
+    }
+
+    const float NearlyShut = 0.3f; // há hẹp hơn chừng này (radian) thì bắt đầu hoà sang hình miệng đóng
+    uint[] _shut = [];
+
+    /// <summary>Trộn hai điểm ảnh; part là phần của a, trên 256.</summary>
+    static uint Mix(uint a, uint b, uint part)
+    {
+        const uint Odd = 0x00FF00FF;
+        uint low = ((a & Odd) * part + (b & Odd) * (256 - part)) >> 8 & Odd;
+        uint high = (a >> 8 & Odd) * part + (b >> 8 & Odd) * (256 - part) & ~Odd;
+        return low | high;
+    }
+
+    void Draw(Canvas canvas, Snake snake, Rectangle box)
+    {
+        int w = box.Width, h = box.Height;
+        for (int y = 0; y < h; y++) new Span<uint>(canvas.Pixels + y * canvas.Stride, w).Clear();
+        Array.Clear(_cells, 0, w * h);
 
         // Nửa sau của vòng khoanh vẽ trước, để nửa trước và cổ che lên.
         bool Behind(int i) => i >= Front && snake.Behind[(i - Front) / Sub];
@@ -177,7 +214,7 @@ sealed unsafe class SnakePainter : IDisposable
     void MeasureMouth(Snake snake, Vector2 head)
     {
         _skull = head;
-        _jaw = snake.JawAngle < 0.02f ? 0 : snake.JawAngle;
+        _jaw = snake.JawAngle < 0.002f ? 0 : snake.JawAngle;
         if (_jaw == 0) return;
         _jawLength = snake.JawLength;
         _dorsal = new Vector2(-_facing.Y, _facing.X) * Flip;
@@ -768,9 +805,10 @@ sealed unsafe class SnakePainter : IDisposable
     /// <summary>Lưỡi đang thò ra bao nhiêu, 0..1. Mỗi lượt thè dài ngắn và cách nhau không đều.</summary>
     static float Lick(float time, float linger = 0)
     {
-        const float Every = 3.4f;
-        float turn = MathF.Floor(time / Every), chance = Fract(MathF.Sin(turn * 12.99f + 1) * 437.58f);
-        float t = time - turn * Every - 0.2f - 1.6f * chance, lasts = 0.75f + 0.5f * Fract(chance * 7.3f);
+        // Lượt thè nào cũng phải lọt trong phần của mình và còn hở ra một chút trước lượt sau.
+        float room = 1.25f * Config.LickTime + 0.55f, every = Math.Max(Config.LickEvery, room);
+        float turn = MathF.Floor(time / every), chance = Fract(MathF.Sin(turn * 12.99f + 1) * 437.58f);
+        float t = time - turn * every - 0.2f - (every - room) * chance, lasts = Config.LickTime * (0.75f + 0.5f * Fract(chance * 7.3f));
         if (t < 0 || t > lasts + linger) return 0;
         return Math.Max(linger, Ease(t / 0.15f) * Ease((lasts - t) / 0.2f));
     }
@@ -824,9 +862,9 @@ sealed unsafe class SnakePainter : IDisposable
     {
         // Mõm con non ngắn hơn, nên mọi thứ trên mặt co theo mõm.
         float nose = _snakeShape[0].X, k = nose / SnakeOld[0].X, end = nose + _snakeShape[0].Y - 0.06f, lip = _snakeShape[0].Z - 0.12f;
-        if (!asleep && !dizzy && gape < 0.03f) Tongue(g, time, end - 0.1f, lip, low);
+        if (!asleep && !dizzy && gape == 0) Tongue(g, time, end - 0.1f, lip, low);
 
-        if (gape < 0.03f) Curve(g, 0.13f, [new(end, lip), new(nose * 0.82f, -0.38f), new(nose * 0.42f, -0.38f), new(0.1f, -0.44f), new(-0.5f, -0.2f)]);
+        if (gape == 0) Curve(g, 0.13f, [new(end, lip), new(nose * 0.82f, -0.38f), new(nose * 0.42f, -0.38f), new(0.1f, -0.44f), new(-0.5f, -0.2f)]);
 
         // Con non mắt to tròn; lớn lên mắt nhỏ lại, có gờ xương phía trên nên trông dữ hơn.
         float eye = (scared ? 1.25f : 1) * (0.38f - 0.14f * _age), ex = 1.22f * k, ey = 0.2f;

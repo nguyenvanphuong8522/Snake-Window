@@ -44,6 +44,12 @@ public sealed partial class Snake
     double _trailBase;   // quãng đường ứng với _trail[0]
     double _gripStart;   // thân chỉ bám được từ quãng đường này trở đi
     double _head;        // quãng đường của đầu
+    float _crept;        // đầu vừa tiến được bao nhiêu trong bước mô phỏng này
+    float _still;        // phần thân chưa bám đã nằm yên tới đâu: 1 là giữ nguyên dáng, chỉ còn trườn theo dáng ấy; âm là còn chờ xem có rơi tiếp không
+    const float Restless = -0.8f;
+    float _unfolding;    // đã gỡ rối cho cái bụng no được mấy giây
+    bool _folded;        // chỗ bụng phình đang bị gập đôi hoặc nằm ngược
+    int _ground;         // dấu của các mặt đang có, để biết khi nào chỗ nằm thay đổi
     int _anchored;       // số đốt đang bám, tính từ đầu
 
     // Trạng thái ở cuối vệt, dùng để bò tiếp
@@ -124,6 +130,7 @@ public sealed partial class Snake
     public void Rest(bool on)
     {
         _home = on;
+        _still = Restless;
         _homeDir = 0;
         _pause = _crouch = 0;
     }
@@ -306,6 +313,10 @@ public sealed partial class Snake
 
         FollowWindows(world);
         FindPassing(world);
+        var ground = new HashCode();
+        foreach (var s in world.Segments) ground.Add(s);
+        int now = ground.ToHashCode();
+        if (now != _ground) (_ground, _still) = (now, Restless);
         if (Mode == Mode.Held)
         {
             var was = _handSpeed;
@@ -527,6 +538,7 @@ public sealed partial class Snake
         _pos.CopyTo(_prev, 0);
         _ghost = Math.Max(0, _ghost - h);
         if (Mode == Mode.Eating) { Eat(h, world); return; }
+        _crept = 0;
 
         switch (Mode)
         {
@@ -555,7 +567,9 @@ public sealed partial class Snake
         else if (_tight) target = _crawlSpeed * 3; // bị ép sát mép trên màn hình: bò nhanh ra chỗ khác cho khỏi che thanh tiêu đề
         target *= Dizzy || Begging && !_coiling ? 0 : 1 + (Config.FullSpeed - 1) * _heavy; // thấy mồi thì đứng chờ; chưa tiêu hết thì bò ì ạch
         _speed += (target - _speed) * Math.Min(1, h * 7);
+        double from = _head;
         if (!Stride(h, world) && !Advance(h, world)) return;
+        _crept = (float)(_head - from);
 
         Pose(h);
         float fade = MathF.Exp(-h / 0.07f);
@@ -924,6 +938,8 @@ public sealed partial class Snake
         _dir = dir;
         _lift = _liftHold = _back = 0;
         _bridging = false;
+        _still = Restless;
+        _unfolding = 0;
         _trail.Clear();
         _passing.Clear();
         ResetStride();
@@ -1297,8 +1313,29 @@ public sealed partial class Snake
 
         bool stuffed = Stuffed();
         Array.Clear(_lax);
-        if (stuffed) Unfold(h);
-        float drag = MathF.Exp(-h * 0.6f);
+        bool slither = Mode == Mode.Crawling && Skin == Skin.Snake, buried = slither && Buried(world);
+        if (buried)
+        {
+            slither = _framed = false; // để phần đầu lôi đoạn đó ra khỏi khung
+            _still = Restless;
+        }
+        if (slither)
+        {
+            _folded = stuffed && Folded();
+            if (_still >= 1 && !_folded)
+            {
+                SlideAlong();
+                for (int i = _anchored; i < Count; i++) { _prev[i] = _pos[i]; Collide(i, world); }
+                for (int i = Math.Max(1, _anchored); i < Count; i++) Follow(i, i - 1, 1.15f * _spacing, world);
+                for (int i = _anchored; i < Count; i++) _prev[i] = _pos[i];
+                UpdateVelocities(h);
+                return;
+            }
+            _framed = false;
+            Slither();
+        }
+        if (slither ? _folded : buried && stuffed) Unfold(h, buried);
+        float drag = MathF.Exp(-h * (!slither ? 0.6f : stuffed ? 8 : 3));
         for (int i = _anchored; i < Count; i++)
         {
             if (Pinned(i)) continue;
@@ -1334,10 +1371,123 @@ public sealed partial class Snake
             for (int i = lead - 1; i >= 0; i--) Follow(i, i + 1, slack, world);
         }
 
+        if (slither) CalmDown(h, stuffed, world);
         UpdateVelocities(h);
+        if (slither && _still > 0) for (int i = _anchored; i < Count; i++) _vel[i] *= 1 - _still * _still;
         for (int i = _anchored; i < Count; i++)
             if (_contact[i] != 0 && !Pinned(i)) _vel[i].X *= MathF.Exp(-h * 14); // ma sát
     }
+
+    /// <summary>
+    /// Phần thân chưa bám trườn theo chính dáng nó đang nằm: đốt sau đi đúng chỗ đốt trước vừa đi, như rắn thật bò ra khỏi vòng cuộn.
+    /// Không có bước này thì cái đầu lôi cả búi đi như kéo dây thừng, vòng xoắn cứ giật theo từng đốt.
+    /// Quãng trườn không tính vào vận tốc, nên phần vật lý phía sau chỉ còn lo rơi và va chạm.
+    /// </summary>
+    void Slither()
+    {
+        float t = Math.Min(1, _crept / _spacing);
+        if (t <= 0) return;
+        for (int i = Math.Max(1, _anchored); i < Count; i++)
+        {
+            Vector2 at = _prev[i], ahead = _prev[i - 1], back = i + 1 < Count ? _prev[i + 1] : at * 2 - ahead, far = i > 1 ? _prev[i - 2] : ahead * 2 - at;
+            _pos[i] = at - t / 6 * (2 * back + 3 * at - 6 * ahead + far) + 0.5f * t * t * (ahead - 2 * at + back);
+            if (_contact[i] != 0) _pos[i].Y += (RadiusAt(i - 1) - RadiusAt(i)) * t; // về phía đuôi thân mảnh dần, vẫn phải áp sát mặt
+        }
+        for (int i = Math.Max(1, _anchored); i < Count; i++) _prev[i] = _pos[i];
+    }
+
+    /// <summary>Cửa sổ con rắn đang bám vừa bị kéo trùm lên một đoạn thân: đoạn đó đang nằm lọt trong khung.</summary>
+    bool Buried(World world)
+    {
+        for (int i = _anchored; i < Count; i++)
+        {
+            if (_owner > 0 && world.TryGet(_owner, out var s) && s.Box.Contains(_pos[i])) return true;
+            if (_contact[i] <= 0 || _contact[i] == _owner || !world.TryGet(_contact[i], out s)) continue;
+            for (int j = _anchored; j < Count; j++) if (s.Box.Contains(_pos[j])) return true;
+        }
+        return false;
+    }
+
+    readonly Vector2[] _frame = new Vector2[Count]; // dáng thân lúc vừa nằm yên
+    readonly float[] _rest = new float[Count];      // bề dày của đốt đang áp mặt ở chỗ đó; 0 là không áp mặt
+    readonly float[] _sink = new float[Count];      // chỗ đó phải hạ xuống bao nhiêu
+    float _slid;                                    // từ lúc đó tới giờ đã trườn được mấy đốt
+    bool _framed;
+
+    /// <summary>Thân đã nằm yên: các đốt trượt đúng theo dáng đã ghi lại, không cộng dồn sai số nên thân không giãn dần ra.</summary>
+    void SlideAlong()
+    {
+        if (!_framed)
+        {
+            _framed = true;
+            _slid = 0;
+            for (int i = 0; i < Count; i++)
+            {
+                _frame[i] = _prev[i];
+                _rest[i] = _contact[i] != 0 || i < _anchored && AnchorAt(_head - _along[i]).Normal.Y < -0.7f ? RadiusAt(i) : 0;
+            }
+        }
+        _slid += _crept / _spacing;
+        // Khúc dày đi qua rồi thì khúc mảnh hơn phía sau phải hạ xuống cho áp sát mặt; đoạn vắt ở trên hạ theo hai đầu của nó.
+        int last = -1;
+        for (int k = 0; k < Count; k++)
+        {
+            if (_rest[k] <= 0) continue;
+            float node = Math.Min(k + _slid, Count - 1);
+            _sink[k] = _rest[k] - RadiusAt(node);
+            for (int j = last + 1; j < k; j++) _sink[j] = last < 0 ? _sink[k] : _sink[last] + (_sink[k] - _sink[last]) * (j - last) / (k - last);
+            last = k;
+        }
+        for (int j = last + 1; j < Count; j++) _sink[j] = last < 0 ? 0 : _sink[last];
+        for (int i = _anchored; i < Count; i++)
+        {
+            float at = Math.Max(0, i - _slid);
+            int k = Math.Min((int)at, Count - 2);
+            float t = at - k, u = 1 - t;
+            Vector2 b = _frame[k], c = _frame[k + 1], a = k > 0 ? _frame[k - 1] : b * 2 - c, d = k + 2 < Count ? _frame[k + 2] : c * 2 - b;
+            _pos[i] = 0.5f * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t);
+            _pos[i].Y += _sink[k] * u + _sink[k + 1] * t;
+        }
+    }
+
+    /// <summary>Thân rơi xuống, hết đung đưa rồi thì ghì dần cho yên hẳn, để các vòng xoắn không rung trong lúc trườn qua.</summary>
+    void CalmDown(float h, bool stuffed, World world)
+    {
+        float most = 0, sum = 0, cap = stuffed && _unfolding > 0 ? 1.4f * Brisk * h : float.MaxValue;
+        for (int i = _anchored; i < Count; i++)
+        {
+            var d = _pos[i] - _prev[i];
+            if (d.Length() > cap) _pos[i] = _prev[i] + d * (cap / d.Length()); // vòng thắt tuột ra thì tuột từ từ, không bật một phát
+            float v = Vector2.Distance(_pos[i], _prev[i]) / h;
+            most = Math.Max(most, v);
+            sum += v;
+        }
+        if (cap < float.MaxValue) for (int i = Math.Max(1, _anchored); i < Count; i++) Follow(i, i - 1, 1.15f * _spacing, world);
+        float slow = 60 * _scale * MathF.Sqrt(_size);
+        bool calm = _ghost <= 0 && sum < slow * (Count - _anchored) && most < 5 * slow && !_folded;
+        _still = Math.Clamp(_still + (calm ? h / 0.35f : -h / 0.15f), Restless, 1);
+        if (_still < 1) return;
+        for (int i = Math.Max(1, _anchored); i < Count; i++)
+            if (Vector2.Distance(_pos[i], _pos[i - 1]) > 1.15f * _spacing) { _still = 0.95f; return; } // đang bị kéo căng thì chưa ghi lại dáng này
+    }
+
+    /// <summary>Chỗ bụng phình có đang bị gập đôi hoặc nằm ngược không. Gỡ ra hẳn rồi mới thôi, để không gỡ rồi gập lại liên tục.</summary>
+    bool Folded()
+    {
+        if (_unfolding > UnfoldTime || _home || _side != Side.Top) return false; // gỡ mãi không ra thì thôi, để nó trườn ra dần
+        float back = _anchored < 3 ? 0 : MathF.Sign(_pos[_anchored - 1].X - _pos[Math.Max(0, _anchored - 5)].X), open = _folded ? 1.5f : 1.1f;
+        for (int i = Math.Max(3, _anchored - 3); i < Count - 3; i++)
+        {
+            if (_stuffed[i] < 0.5f * _radius) continue;
+            int k = Math.Min(Math.Min(i, Count - 1 - i), (int)MathF.Ceiling((_stuffed[i] + _radius) / _spacing));
+            var d = _pos[i + k] - _pos[i - k];
+            if (d.Length() < open * k * _spacing || d.X * back < 0) return true;
+        }
+        return false;
+    }
+
+    const float UnfoldTime = 2.5f;
+    float Brisk => 170 * _scale * MathF.Sqrt(_size); // gỡ rối vừa đủ nhanh, không hất tung cái đuôi lên
 
     readonly float[] _stuffed = new float[Count];
     readonly bool[] _lax = new bool[Count]; // đốt được phép gập hẳn lại trong lúc gỡ rối
@@ -1351,20 +1501,23 @@ public sealed partial class Snake
     }
 
     /// <summary>Bụng nặng mà thân còn rối sau lưng cái đầu đang bò thì đẩy phần rối duỗi ra phía sau, để chỗ phình khỏi bị kéo lê trong tư thế gập đôi.</summary>
-    void Unfold(float h)
+    void Unfold(float h, bool buried)
     {
-        if (Mode != Mode.Crawling || _side != Side.Top || _anchored < 3 || _home) return;
+        if (Mode != Mode.Crawling || _side != Side.Top || _anchored < 3 || _home || !buried && _unfolding > UnfoldTime) return;
+        // Đang lọt trong khung cửa sổ thì gỡ hết sức, tới khi ra khỏi khung mới thôi.
+        float brisk = buried ? float.MaxValue : Brisk, lift = buried ? float.MaxValue : 4 * _radius;
+        if (!buried) _unfolding += h;
         int root = _anchored - 1;
         float back = MathF.Sign(_pos[root].X - _pos[Math.Max(0, root - 4)].X);
         for (int i = _anchored; i < Count; i++)
         {
             float late = 0.8f * (i - root) - (_pos[i].X - _pos[root].X) * back / _spacing; // còn thiếu mấy đốt nữa mới duỗi hết
             if (late <= 0) continue;
-            _vel[i].X += back * _gravity * 1.6f * Math.Min(1, late / 3) * h;
+            if (_vel[i].X * back < brisk) _vel[i].X += back * _gravity * 1.6f * Math.Min(1, late / 3) * h;
             // Khúc đang nằm ngược thì nhấc lên cho nó lật qua, không thì ba lớp đè nhau khoá cứng lại.
             float turned = (_pos[Math.Max(0, i - 2)].X - _pos[Math.Min(Count - 1, i + 2)].X) * back / (4 * _spacing);
             if (turned <= 0) continue;
-            _vel[i].Y -= _gravity * 2.2f * Math.Min(1, turned * 2) * h;
+            if (_vel[i].Y > -brisk && _pos[root].Y - _pos[i].Y < lift) _vel[i].Y -= _gravity * 2.2f * Math.Min(1, turned * 2) * h;
             _lax[i] = _stuffed[i] < 0.5f * _radius; // vòng thắt nút chỉ tuột ra được khi có chỗ chịu gập hẳn
         }
     }

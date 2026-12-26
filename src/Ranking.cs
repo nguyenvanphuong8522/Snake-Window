@@ -1,0 +1,32 @@
+using System.Net.Http;
+using System.Security.Cryptography;
+
+namespace SnakePet;
+
+/// <summary>Một dòng trên bảng xếp hạng.</summary>
+sealed record Ranked(int? Rank, string Name, double Hours, int Meals, double Size, bool Me = false);
+
+/// <summary>Máy chủ trả lời: bảng, dòng của mình, hoặc lỗi để báo cho người chơi.</summary>
+sealed record Board(Ranked? Me, List<Ranked>? Top, string? Error);
+
+/// <summary>
+/// Bảng xếp hạng. Chỉ gửi điểm sau khi người chơi tự bấm tham gia, và chỉ gửi biệt danh, tuổi, cỡ, số bữa
+/// cùng một khoá ngẫu nhiên để lần sau máy chủ nhận ra.
+/// </summary>
+static class Ranking
+{
+    public static string NewKey() => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
+
+    public static Task<Board> Top() => Ask(HttpMethod.Get, "/top", null);
+
+    public static Task<Board> Send(string key, string name, PetState pet, bool view) => Ask(HttpMethod.Post, "/score",
+        new { key, name, hours = Math.Round(pet.Hours, 3), meals = pet.Meals, size = Math.Round(Growth.Maturity(pet.Grown), 4), view });
+
+    public static Task<Board> Leave(string key) => Ask(HttpMethod.Post, "/leave", new { key });
+
+    static async Task<Board> Ask(HttpMethod method, string path, object? body)
+    {
+        var (board, code) = await Cloud.Ask<Board>(method, path, body);
+        return board ?? new(null, null, Cloud.Explain(code!));
+    }
+}

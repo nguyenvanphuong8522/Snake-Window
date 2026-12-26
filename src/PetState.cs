@@ -66,8 +66,22 @@ public sealed class Nest
     /// <summary>Cả đàn đang được cho ngủ ở góc màn hình.</summary>
     public bool Resting { get; set; }
 
+    /// <summary>Có kêu khi thè lưỡi không.</summary>
+    public bool Sound { get; set; } = true;
+
+    /// <summary>Biệt danh trên bảng xếp hạng, và khoá ngẫu nhiên để máy chủ nhận ra mình; khoá là null khi không tham gia.</summary>
+    public string? RankName { get; set; }
+    public string? RankKey { get; set; }
+
+    /// <summary>Tài khoản dùng gần nhất, và thẻ đăng nhập máy chủ cấp cho máy này; thẻ là null khi chưa đăng nhập.</summary>
+    public string? User { get; set; }
+    public string? Token { get; set; }
+
     /// <summary>Đã được chỉ cách mở lại cửa sổ chính.</summary>
     public bool Introduced { get; set; }
+
+    /// <summary>Chữ ký của phần lớn lên; null là bản lưu từ trước khi có chữ ký.</summary>
+    public string? Seal { get; set; }
 
     /// <summary>Con thứ i; chưa có thì là con mới nở, mỗi con một màu và một vân cho dễ phân biệt.</summary>
     public PetState Get(int i)
@@ -87,7 +101,30 @@ public sealed class Nest
     static string BackupPath => FilePath + ".bak";
     static string OldPath => Path.Combine(AppContext.BaseDirectory, "save.old.json"); // bản lưu từ thời chỉ nuôi một con
 
-    public static Nest Load() => Read(FilePath) ?? Read(BackupPath) ?? new Nest();
+    static string EditedPath => Path.Combine(AppContext.BaseDirectory, "save.edited.json"); // file bị sửa tay, giữ lại phòng khi nhầm
+
+    public static Nest Load()
+    {
+        string from = FilePath;
+        var nest = Read(from) ?? Read(from = BackupPath);
+        if (nest == null) return new Nest();
+#if !TUNE // người làm game thì sửa thoải mái để thử
+        var real = SnakePet.Seal.Recall();
+        if (nest.Seal == null && real == null || nest.Genuine) return nest;
+        // Bị sửa tay: trả về tuổi thật, còn màu, vân và mọi thứ khác thì giữ nguyên.
+        try { File.Copy(from, EditedPath, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        if (real == null && Read(BackupPath) is { Genuine: true } backup) real = backup.Snakes;
+        for (int i = 0; i < nest.Snakes.Count; i++)
+        {
+            var s = nest.Snakes[i];
+            var was = i < real?.Count ? real[i] : new PetState();
+            (s.Hours, s.Meals, s.Bonus) = (was.Hours, was.Meals, was.Bonus);
+        }
+#endif
+        return nest;
+    }
+
+    [JsonIgnore] bool Genuine => Seal != null && Seal == SnakePet.Seal.Of(Snakes);
 
     static Nest? Read(string path)
     {
@@ -111,15 +148,28 @@ public sealed class Nest
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return null; }
     }
 
+    /// <summary>Cất một con không nuôi nữa vào file riêng; đổi tên file đó thành save.json là nuôi lại được.</summary>
+    internal static void PutAway(SavedSnake snake)
+    {
+        var nest = new Nest { Snakes = [snake.ToState()], RankName = snake.RankName };
+        nest.Seal = SnakePet.Seal.Of(nest.Snakes);
+        try { File.WriteAllText(Path.Combine(AppContext.BaseDirectory, $"save.{DateTime.Now:yyyyMMdd-HHmmss}.json"), JsonSerializer.Serialize(nest)); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
     /// <summary>Ghi ra file tạm rồi mới thay thế, để mất điện giữa chừng cũng không hỏng bản đang có.</summary>
     public bool Save()
     {
         try
         {
+            Seal = SnakePet.Seal.Of(Snakes);
             string temp = FilePath + ".tmp";
             File.WriteAllText(temp, JsonSerializer.Serialize(this));
             if (File.Exists(FilePath)) File.Replace(temp, FilePath, BackupPath);
             else File.Move(temp, FilePath);
+#if !TUNE
+            SnakePet.Seal.Remember(Snakes);
+#endif
             return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
