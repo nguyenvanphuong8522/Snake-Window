@@ -1,0 +1,42 @@
+# Đẩy tag v<phiên bản> là GitHub tự build bộ cài và đăng lên Releases.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Tag must match the version in Snake.csproj
+        shell: bash
+        run: grep -q "<Version>${GITHUB_REF_NAME#v}</Version>" Snake.csproj
+
+      - name: Build
+        shell: powershell
+        run: ./installer/build.ps1
+
+      - name: Publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<'EOF'
+          Con rắn (hoặc con sâu) nuôi trên màn hình Windows: bò, leo lên cửa sổ các ứng dụng, nắm kéo được bằng chuột và lớn dần theo thời gian.
+
+          **Cài đặt:** tải `Snake-Setup.exe` bên dưới rồi chạy. Đang có bản cũ thì nó tự thay bằng bản mới và giữ nguyên dữ liệu nuôi.
+
+          - Cần Windows 10 hoặc 11 (64-bit) và [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0).
+          - File chưa có chữ ký số nên Windows có thể hiện cảnh báo SmartScreen. Bấm **More info > Run anyway** để chạy tiếp.
+          EOF
+          gh release create "$GITHUB_REF_NAME" publish/Snake-Setup.exe --verify-tag --title "Snake Window ${GITHUB_REF_NAME#v}" --notes-file notes.md

@@ -1,0 +1,34 @@
+# Builds publish\Snake.exe and publish\Snake-Setup.exe. The version comes from Snake.csproj.
+#   powershell -ExecutionPolicy Bypass -File installer\build.ps1
+$ErrorActionPreference = 'Stop'
+$root = Split-Path $PSScriptRoot
+$out = Join-Path $root 'publish'
+$work = Join-Path $root 'obj\setup'
+New-Item -ItemType Directory -Force $out, $work | Out-Null
+
+$version = ([xml](Get-Content (Join-Path $root 'Snake.csproj'))).Project.PropertyGroup.Version
+if (-not $version) { throw 'Snake.csproj has no <Version>' }
+
+# Build into obj first: publish\Snake.exe may be running and locked.
+dotnet publish (Join-Path $root 'Snake.csproj') -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:DebugType=none -o "$work\app" -v q --nologo
+if ($LASTEXITCODE) { throw 'dotnet publish failed' }
+
+$info = "$work\AssemblyInfo.cs"
+[IO.File]::WriteAllText($info, @"
+using System.Reflection;
+[assembly: AssemblyVersion("$version.0")]
+[assembly: AssemblyFileVersion("$version.0")]
+[assembly: AssemblyTitle("Snake Window Setup")]
+[assembly: AssemblyProduct("Snake Window")]
+"@)
+
+$csc = "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+& $csc /nologo /target:winexe /optimize+ /codepage:65001 "/out:$out\Snake-Setup.exe" `
+    "/win32icon:$root\app.ico" "/win32manifest:$PSScriptRoot\setup.manifest" `
+    "/resource:$work\app\Snake.exe,Snake.exe" "/resource:$root\app.ico,app.ico" `
+    /r:System.Windows.Forms.dll /r:System.Drawing.dll "$PSScriptRoot\Setup.cs" $info
+if ($LASTEXITCODE) { throw 'csc failed' }
+
+try { Copy-Item "$work\app\Snake.exe" $out -Force }
+catch { Write-Warning 'publish\Snake.exe is running, so it was not replaced. Snake-Setup.exe is up to date.' }
+Get-Item "$out\Snake-Setup.exe" | Select-Object Name, Length, @{ n = 'Version'; e = { $_.VersionInfo.FileVersion } }

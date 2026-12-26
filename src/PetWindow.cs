@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Drawing.Drawing2D;
 using System.Numerics;
 using System.Runtime.InteropServices;
 
@@ -57,7 +56,7 @@ sealed unsafe class PetWindow : Form
         _menu.Items.Add(new ToolStripSeparator());
         _menu.Items.Add("Thoát", null, (_, _) => Close());
 
-        _icon = MakeIcon();
+        _icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!)!;
         _tray = new NotifyIcon { Icon = _icon, Text = "Snake", ContextMenuStrip = _menu, Visible = true };
 
         _pacer = new Thread(Pace) { IsBackground = true, Name = "Frame pacer" };
@@ -229,20 +228,6 @@ sealed unsafe class PetWindow : Form
         var size = new Native.SIZE { W = box.Width, H = box.Height };
         var blend = new Native.BLENDFUNCTION { Alpha = 255, Format = 1 };
         Native.UpdateLayeredWindow(_hwnd, 0, &dst, &size, _canvas.Dc, &src, 0, &blend, 2);
-    }
-
-    static Icon MakeIcon()
-    {
-        using var bmp = new Bitmap(32, 32);
-        using (var g = Graphics.FromImage(bmp))
-        {
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            using var body = new Pen(Color.FromArgb(98, 190, 84), 7) { StartCap = LineCap.Round, EndCap = LineCap.Round };
-            g.DrawCurve(body, [new Point(4, 26), new Point(12, 18), new Point(19, 24), new Point(26, 9)]);
-            g.FillEllipse(Brushes.White, 22, 4, 7, 7);
-            g.FillEllipse(Brushes.Black, 25, 6, 3, 3);
-        }
-        return Icon.FromHandle(bmp.GetHicon());
     }
 
     // ------------------------------------------------------------------ chuột
