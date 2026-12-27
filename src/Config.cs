@@ -38,19 +38,19 @@ static class Config
     [Tune("Chóng mặt", "Xoay mấy vòng thì choáng", 0.3, 4, 0.1)] public static float DizzySpins = 0.8f;
 
     // Thè lưỡi
-    [Tune("Thè lưỡi", "Trung bình mấy giây thè một lần", 1, 60, 0.1)] public static float LickEvery = 5f;
-    [Tune("Thè lưỡi", "Mỗi lần thè khoảng mấy giây", 0.3, 4, 0.05)] public static float LickTime = 1f;
+    [Tune("Thè lưỡi", "Trung bình mấy giây thè một lần", 1, 60, 0.1)] public static float LickEvery = 7.5f;
+    [Tune("Thè lưỡi", "Mỗi lần thè khoảng mấy giây", 0.3, 4, 0.05)] public static float LickTime = 0.8f;
 
     // Âm thanh
-    [Tune("Âm thanh", "Tiếng xì khi thè lưỡi to cỡ nào (0 là tắt)", 0, 1, 0.01)] public static float HissVolume = 0.1f;
+    [Tune("Âm thanh", "Tiếng xì khi thè lưỡi to cỡ nào (0 là tắt)", 0, 1, 0.01)] public static float HissVolume = 0.05f;
     [Tune("Âm thanh", "Kiểu xì: 0 êm, 1 gắt, 2 trầm", 0, 2, 1)] public static int HissKind = 1;
-    [Tune("Âm thanh", "Tiếng va đập to cỡ nào (0 là tắt)", 0, 1, 0.01)] public static float ThudVolume = 0.3f; // cú mạnh nhất
+    [Tune("Âm thanh", "Tiếng va đập to cỡ nào (0 là tắt)", 0, 1, 0.01)] public static float ThudVolume = 0.35f; // cú mạnh nhất
 
     /// <summary>Địa chỉ máy chủ xếp hạng (thư mục server). Để trống thì trò chơi không có phần xếp hạng.</summary>
     public static string RankServer = "https://ran.nvphuong.io.vn";
 
     // Chuyển động
-    [Tune("Chuyển động", "Tốc độ bò", 20, 400, 5)] public static float CrawlSpeed = 95; // pixel mỗi giây với con cỡ 1
+    [Tune("Chuyển động", "Tốc độ bò", 20, 400, 5)] public static float CrawlSpeed = 80f; // pixel mỗi giây với con cỡ 1
     [Tune("Chuyển động", "Trọng lực", 400, 6000, 100)] public static float Gravity = 2500f;
 }
 

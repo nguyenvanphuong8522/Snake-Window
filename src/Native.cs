@@ -35,6 +35,8 @@ static unsafe class Native
     [DllImport("user32", EntryPoint = "GetWindowTextLengthW")] public static extern int GetWindowTextLength(nint h);
     [DllImport("user32", EntryPoint = "GetClassNameW", CharSet = CharSet.Unicode)]
     public static extern int GetClassName(nint h, char* text, int max);
+    [DllImport("user32", EntryPoint = "FindWindowExW", CharSet = CharSet.Unicode)]
+    public static extern nint FindWindowEx(nint parent, nint after, string? kind, string? title);
     [DllImport("user32", EntryPoint = "PostMessageW")] public static extern int PostMessage(nint h, int msg, nint w, nint l);
     [DllImport("user32")] public static extern int SetWindowPos(nint h, nint after, int x, int y, int w, int hgt, uint flags);
     [DllImport("user32")] public static extern int UpdateLayeredWindow(nint h, nint dcDst, POINT* dst, SIZE* size,

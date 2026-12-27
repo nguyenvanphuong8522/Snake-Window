@@ -104,10 +104,22 @@ sealed unsafe partial class PetWindow : Form
         _tongue = tongue;
     }
 
-    public void StayOnTop()
+    bool _behind;
+
+    /// <summary>Nằm trên mọi cửa sổ, hoặc dưới mọi cửa sổ và ngay trên desktop.</summary>
+    public void Layer(bool behind)
     {
+        if (_behind != behind) Layer(_hwnd, _behind = behind);
+    }
+
+    /// <summary>Cửa sổ khác cũng có thể tự chen lên trên hay xuống dưới, nên thỉnh thoảng phải đứng lại đúng lớp.</summary>
+    public void StayInLayer() => Layer(_hwnd, _behind);
+
+    public static void Layer(nint window, bool behind)
+    {
+        const int Topmost = -1, Bottom = 1;
         const uint NoMoveNoSizeNoActivate = 0x1 | 0x2 | 0x10;
-        Native.SetWindowPos(_hwnd, -1, 0, 0, 0, 0, NoMoveNoSizeNoActivate);
+        Native.SetWindowPos(window, behind ? Bottom : Topmost, 0, 0, 0, 0, NoMoveNoSizeNoActivate);
     }
 
     /// <summary>Khoác màu này và vân đang chọn lên người, chưa lưu.</summary>

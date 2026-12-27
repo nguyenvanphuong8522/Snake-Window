@@ -37,6 +37,8 @@ jobs:
           **Cài đặt:** tải `Snake-Setup.exe` bên dưới rồi chạy. Đang có bản cũ thì nó tự thay bằng bản mới và giữ nguyên dữ liệu nuôi.
 
           **Có gì mới**
+          - Thêm ô tích "Chỉ hiện ngoài desktop": rắn nằm dưới mọi cửa sổ, bấm Win + D là thấy. Mặc định không tích.
+          - Đăng ký, đăng nhập nằm ngay trong cửa sổ chính, có nút quay lại.
           - Dáng ngủ mới: khoanh một vòng, dựng cổ và bành mang như hổ mang.
           - Cuốn icon không còn đi xuyên qua icon: đầu và thân vòng hẳn ra sau rồi mới ló ra.
           - Có răng nanh độc dài, cong ở hàm trên; da họng liền mạch hơn khi há miệng.

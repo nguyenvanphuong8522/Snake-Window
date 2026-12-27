@@ -1,19 +1,21 @@
 namespace SnakePet;
 
 /// <summary>
-/// Cửa sổ tài khoản: đăng nhập, đăng ký bằng email, đổi mật khẩu, lấy lại mật khẩu đã quên,
+/// Trang tài khoản trong cửa sổ chính: đăng nhập, đăng ký bằng email, đổi mật khẩu, lấy lại mật khẩu đã quên,
 /// và hỏi giữ con nào khi hai nơi có hai con rắn khác nhau.
 /// </summary>
-sealed class AccountWindow : Form
+sealed class AccountPage : Panel
 {
     enum Step { Login, Register, Home, Password, Choose, Code, Forgot, Reset }
 
     readonly Keeper _keeper;
-    readonly Scene _scene = new() { TabStop = false };
+    readonly Scene _scene = new() { TabStop = false, Backed = true };
     readonly Pill _toLogin, _toRegister, _main, _second, _third, _cancel;
     readonly Field _user = new(), _code = new(), _pass = new(), _again = new();
     readonly Label _head, _text, _note;
     readonly LinkLabel _forgot;
+    readonly BackArrow _back;
+    readonly ToolTip _tips = new();
     readonly List<Font> _fonts = [];
     Step _step;
     bool _busy;
@@ -21,17 +23,15 @@ sealed class AccountWindow : Form
     (string User, string Proof)? _joining;                 // đang chờ mã để lập tài khoản
     Func<float, float, float, float, Rectangle> _place = null!;
 
-    public AccountWindow(Keeper keeper, Icon icon)
+    public AccountPage(Keeper keeper, Action home, float k)
     {
         _keeper = keeper;
-        Text = "Tài khoản";
-        Icon = icon;
-        AutoScaleMode = AutoScaleMode.None;
-        FormBorderStyle = FormBorderStyle.FixedSingle;
-        MaximizeBox = MinimizeBox = false;
-        StartPosition = FormStartPosition.CenterScreen;
         BackColor = RankPage.Paper;
         ForeColor = RankPage.Ink;
+        _back = new BackArrow(_scene.Sky) { AccessibleName = "Quay lại" };
+        _back.Click += (_, _) => home();
+        _tips.SetToolTip(_back, "Quay lại");
+        _scene.Controls.Add(_back);
 
         Pill Add(Func<Task> click)
         {
@@ -71,13 +71,15 @@ sealed class AccountWindow : Form
         Set(_again, "Nhập lại mật khẩu", 100, true);
         Controls.AddRange([_scene, _toLogin, _toRegister, _head, _text, _user, _code, _pass, _again, _main, _forgot, _second, _third, _cancel, _note]);
         _user.Box.Text = keeper.User;
-        Arrange(DeviceDpi / 96f);
-        _ = Go(keeper.SignedIn ? Step.Home : keeper.User == "" ? Step.Register : Step.Login);
+        Arrange(k);
     }
+
+    /// <summary>Gọi sau khi trang đã nằm trong cửa sổ, để con trỏ vào được ô đầu tiên.</summary>
+    public void Open() => _ = Go(_keeper.SignedIn ? Step.Home : _keeper.User == "" ? Step.Register : Step.Login);
 
     Field[] Order => [_user, _code, _pass, _again];
 
-    void Arrange(float k)
+    public void Arrange(float k)
     {
         _place = (x, y, w, h) => new((int)MathF.Round(x * k), (int)MathF.Round(y * k), (int)MathF.Round(w * k), (int)MathF.Round(h * k));
         var old = _fonts.ToArray();
@@ -90,10 +92,10 @@ sealed class AccountWindow : Form
         }
         Font text = Face("Segoe UI", 13), strong = Face("Segoe UI Semibold", 15), field = Face("Segoe UI", 15);
         SuspendLayout();
-        ClientSize = _place(0, 0, 360, 510).Size;
         Font = text;
         _scene.Bounds = _place(0, 0, 360, 190);
         _scene.Scale_ = k;
+        _back.Bounds = _place(12, 12, 28, 28);
         _head.Font = Face("Segoe UI Semibold", 17);
         _text.Font = _forgot.Font = text;
         _note.Font = Face("Segoe UI", 12);
@@ -101,15 +103,7 @@ sealed class AccountWindow : Form
         foreach (var f in Order) f.Font = field;
         ResumeLayout();
         foreach (var font in old) font.Dispose();
-        Place();
-    }
-
-    protected override void OnDpiChanged(DpiChangedEventArgs e)
-    {
-        base.OnDpiChanged(e);
-        Arrange(e.DeviceDpiNew / 96f);
         Dress();
-        Location = e.SuggestedRectangle.Location;
     }
 
     void Place()
@@ -133,7 +127,7 @@ sealed class AccountWindow : Form
                 ? (_place(60, 296, 240, 44), _place(24, 352, 152, 36), _place(104, 396, 152, 36), _place(184, 352, 152, 36))
                 : (_place(60, 306, 240, 44), _place(24, 364, 152, 36), default, _place(184, 364, 152, 36)),
             Step.Choose => (_place(24, 292, 312, 44), _place(24, 344, 312, 44), default, _place(120, 398, 120, 34)),
-            Step.Login or Step.Register => (_place(24, y, 312, 44), default, default, default),
+            Step.Login or Step.Register when !_keeper.SignedIn => (_place(24, y, 312, 44), default, default, default),
             _ => (_place(24, y, 200, 44), default, default, _place(232, y, 104, 44)),
         };
         _forgot.Bounds = _place(110, 440, 140, 24);
@@ -194,7 +188,7 @@ sealed class AccountWindow : Form
         };
         _second.Text = home ? "Đổi mật khẩu" : $"Trên máy này: {_keeper.Mine}";
         _third.Text = "Chuyển sang email";
-        _cancel.Text = _step switch { Step.Home => "Đăng xuất", Step.Code or Step.Reset => "Quay lại", _ => "Huỷ" };
+        _cancel.Text = _step switch { Step.Home => "Đăng xuất", Step.Code or Step.Reset => "Đổi email", _ => "Huỷ" };
         foreach (Control c in Controls) if (c is Pill or Field or LinkLabel) c.Enabled = !_busy;
         Place();
     }
@@ -333,7 +327,7 @@ sealed class AccountWindow : Form
         Say(doing);
         Dress();
         string? error = await work();
-        if (IsDisposed) return; // đã đóng cửa sổ trong lúc chờ
+        if (IsDisposed) return; // đã rời trang này trong lúc chờ
         _busy = false;
         bool pushedOut = wasIn && !_keeper.SignedIn;
         if (error == null || pushedOut) await Go(pushedOut ? Step.Login : next ?? (_keeper.SignedIn ? Step.Home : _found != null ? Step.Choose : Step.Login));
@@ -344,7 +338,11 @@ sealed class AccountWindow : Form
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) foreach (var font in _fonts) font.Dispose();
+        if (disposing)
+        {
+            _tips.Dispose();
+            foreach (var font in _fonts) font.Dispose();
+        }
         base.Dispose(disposing);
     }
 }

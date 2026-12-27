@@ -40,7 +40,7 @@ sealed partial class Keeper : ApplicationContext
     volatile bool _running = true, _idle, _hidden, _asleep;
     int _pending;
     long _last = Stopwatch.GetTimestamp(), _frames;
-    float _sinceScan = 1, _sinceCheck = 1, _sinceSave, _sinceHide, _sinceRank = 3500; // gửi điểm lần đầu sau khi mở chừng hai phút
+    float _sinceScan = 1, _sinceLayer = 1, _sinceCheck = 1, _sinceSave, _sinceHide, _sinceRank = 3500; // gửi điểm lần đầu sau khi mở chừng hai phút
     bool _saveFailed;
 
     public Keeper()
@@ -112,6 +112,7 @@ sealed partial class Keeper : ApplicationContext
             GiveSpots();
             pet.Arrive();
         }
+        _sinceLayer = 1;
         Wake();
     }
 
@@ -135,9 +136,47 @@ sealed partial class Keeper : ApplicationContext
         Wake();
     }
 
+    // ------------------------------------------------------------------ chỉ hiện ngoài desktop
+
+    public bool DesktopOnly => _nest.DesktopOnly;
+    NativeWindow? _mark; // cửa sổ mốc: không hiện, luôn nằm ngay trên desktop
+    bool _covered;       // đang bị các cửa sổ khác che kín
+
+    public void ToggleDesktopOnly()
+    {
+        _nest.DesktopOnly = !_nest.DesktopOnly;
+        _sinceLayer = _sinceScan = 1;
+        Save();
+        Wake();
+    }
+
+    /// <summary>Đưa cả đàn về đúng lớp. Lúc Windows đang nhấc desktop lên (Win + D) thì phải nổi lên theo, không thì bị chính desktop che.</summary>
+    void Settle()
+    {
+        _sinceLayer = 0;
+        bool behind = _nest.DesktopOnly;
+        _covered = behind;
+        if (behind)
+        {
+            if (_mark == null)
+            {
+                _mark = new NativeWindow();
+                _mark.CreateHandle(new CreateParams { Style = unchecked((int)0x80000000), ExStyle = Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE });
+                PetWindow.Layer(_mark.Handle, true);
+            }
+            foreach (var pet in _pets)
+            {
+                var (raised, covered) = DesktopScanner.Look(_mark.Handle, pet.Snake.Nodes);
+                behind &= !raised;
+                _covered &= covered && pet.Snake.Mode != Mode.Held;
+            }
+        }
+        foreach (var pet in _pets) pet.Layer(behind);
+    }
+
     public bool Sound => _nest.Sound;
     /// <summary>Lúc này có nên kêu không: đã bật tiếng, không bị che, và có người đang dùng máy.</summary>
-    public bool Audible => _audible && _nest.Sound;
+    public bool Audible => _audible && _nest.Sound && !_covered;
     bool _audible;
 
     /// <summary>Bao nhiêu giây rồi không ai chạm chuột hay bàn phím.</summary>
@@ -219,21 +258,23 @@ sealed partial class Keeper : ApplicationContext
         {
             _sinceCheck = 0;
             CheckFullscreen();
-            _audible = _nest.Sound && (Config.HissVolume > 0 || Config.ThudVolume > 0) && !_hidden && !_asleep && Away() < 120;
+            _audible = _nest.Sound && (Config.HissVolume > 0 || Config.ThudVolume > 0) && !_hidden && !_asleep && !_covered && Away() < 120;
             Hiss.Hold(_audible);
             Thud.Hold(_audible);
             GiveSpots();
-            if (!_hidden) foreach (var pet in _pets) pet.StayOnTop();
+            if (!_hidden) foreach (var pet in _pets) pet.StayInLayer();
         }
         _sinceHide += dt;
         if (_sinceHide >= 4) HideIcons(); // icon có thể vừa được sắp xếp lại
         if (_hidden) return;
 
+        _sinceLayer += dt;
+        if (_sinceLayer >= 0.1f) Settle();
         _sinceScan += dt;
         if (_sinceScan >= (_asleep ? 0.25f : 0.012f))
         {
             _sinceScan = 0;
-            DesktopScanner.Scan(_world);
+            DesktopScanner.Scan(_world, !_nest.DesktopOnly); // ở dưới các cửa sổ thì không leo lên chúng nữa
         }
 
         // Từ ba con trở lên thì chia nhau vẽ xen kẽ cho nhẹ; không thưa hơn một phần ba nhịp màn hình kẻo giật.
@@ -247,7 +288,7 @@ sealed partial class Keeper : ApplicationContext
             idle &= _pets[i].Idle;
             asleep &= _pets[i].Snake.Asleep;
         }
-        (_idle, _asleep) = (idle, asleep);
+        (_idle, _asleep) = (idle || _covered, asleep); // không ai thấy thì chạy thưa cho nhẹ máy
     }
 
     /// <summary>Ẩn cả đàn khi có game, video hoặc trình chiếu toàn màn hình.</summary>
@@ -402,7 +443,6 @@ sealed partial class Keeper : ApplicationContext
 #endif
         _wake.Set();
         _colors?.Close();
-        _account?.Close();
         _panel?.Dispose();
         foreach (var pet in _pets) pet.Depart();
         Hiss.Hold(false);
@@ -414,6 +454,7 @@ sealed partial class Keeper : ApplicationContext
         SaveOnlineAtExit();
         _tray.Dispose();
         _menu.Dispose();
+        _mark?.DestroyHandle();
         _mail.DestroyHandle();
         ExitThread();
     }

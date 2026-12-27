@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Runtime.InteropServices;
 
 namespace SnakePet;
@@ -14,7 +15,8 @@ static unsafe class DesktopScanner
         return 1;
     }
 
-    public static void Scan(World world)
+    /// <summary>Không cần cửa sổ thì chỉ dựng các màn hình.</summary>
+    public static void Scan(World world, bool windows)
     {
         world.Clear();
         foreach (var screen in Screen.AllScreens)
@@ -22,6 +24,7 @@ static unsafe class DesktopScanner
             var w = screen.WorkingArea;
             world.AddScreen(new Box(w.Left, w.Top, w.Right, w.Bottom));
         }
+        if (!windows) return;
 
         Found.Clear();
         Native.EnumWindows(&OnWindow, 0); // Windows trả về theo thứ tự từ trên xuống
@@ -29,6 +32,33 @@ static unsafe class DesktopScanner
             if (TryGetAppWindow(hwnd, out var box))
                 world.AddWindow(hwnd, box);
     }
+
+    static nint _desk; // cửa sổ chứa các icon desktop
+
+    /// <summary>
+    /// Bấm Win + D thì Windows nhấc cả desktop lên trên các cửa sổ khác: Raised cho biết desktop đang nằm trên cửa sổ mốc hay không.
+    /// Covered là cả thân rắn đang bị các cửa sổ khác che kín.
+    /// </summary>
+    public static (bool Raised, bool Covered) Look(nint mark, ReadOnlySpan<Vector2> body)
+    {
+        Found.Clear();
+        Native.EnumWindows(&OnWindow, 0);
+        if (_desk == 0 || !HoldsIcons(_desk)) _desk = Found.Find(HoldsIcons);
+
+        const int Spots = 16; // xem chừng này điểm dọc thân, điểm nào cũng bị che thì coi là kín
+        uint open = (1u << Spots) - 1;
+        foreach (var hwnd in Found)
+        {
+            if (hwnd == mark) break;
+            if (hwnd == _desk) return (true, open == 0);
+            if (open == 0 || !TryGetAppWindow(hwnd, out var box)) continue;
+            for (int i = 0; i < Spots; i++)
+                if (box.Contains(body[i * (body.Length - 1) / (Spots - 1)])) open &= ~(1u << i);
+        }
+        return (false, open == 0);
+    }
+
+    static bool HoldsIcons(nint h) => Native.FindWindowEx(h, 0, "SHELLDLL_DefView", null) != 0;
 
     static bool TryGetAppWindow(nint h, out Box box)
     {

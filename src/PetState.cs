@@ -66,6 +66,9 @@ public sealed class Nest
     /// <summary>Cả đàn đang được cho ngủ ở góc màn hình.</summary>
     public bool Resting { get; set; }
 
+    /// <summary>Chỉ nằm trên desktop, dưới mọi cửa sổ khác.</summary>
+    public bool DesktopOnly { get; set; }
+
     /// <summary>Có kêu khi thè lưỡi không.</summary>
     public bool Sound { get; set; } = true;
 

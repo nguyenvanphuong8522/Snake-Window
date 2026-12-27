@@ -5,7 +5,6 @@ sealed partial class Keeper
 {
     const float SaveOnlineEvery = 900;
 
-    AccountWindow? _account;
     float _sinceOnline = SaveOnlineEvery - 60; // lần đầu sau khi mở chừng một phút
     readonly SemaphoreSlim _online = new(1);   // mỗi lúc chỉ một việc với tài khoản, kẻo lần lưu dở đè lên lần đăng nhập
 
@@ -17,13 +16,8 @@ sealed partial class Keeper
 
     public void ShowAccount()
     {
-        if (_account == null)
-        {
-            _account = new AccountWindow(this, _icon);
-            _account.FormClosed += (_, _) => _account = null;
-        }
-        _account.Show();
-        _account.Activate();
+        ShowPanel();
+        _panel!.ShowAccount();
     }
 
     /// <summary>Lập tài khoản với con rắn đang nuôi; đang ở tài khoản kiểu cũ thì tài khoản đó được thay. Trả về câu báo lỗi, null là xong.</summary>
@@ -55,7 +49,7 @@ sealed partial class Keeper
         }
         // Con không nuôi nữa thì cũng không đứng trên bảng xếp hạng nữa.
         if (other.RankKey is { } gone && gone != _nest.RankKey) _ = Ranking.Leave(gone);
-        _panel?.GoHome();
+        _panel?.CloseBoard();
         Enter(user, token);
         return null;
     });
@@ -88,7 +82,7 @@ sealed partial class Keeper
             // Máy khác đã đăng nhập: rắn ở đây vẫn sống tiếp nhưng thôi không gửi gì nữa, kể cả điểm.
             (_nest.Token, _nest.RankKey) = (null, null);
             Save();
-            _panel?.GoHome();
+            _panel?.CloseBoard();
             _tray.ShowBalloonTip(8000, MainWindow.AppName, Cloud.Explain(code), ToolTipIcon.None);
         }
         if (code != null) return Cloud.Explain(code);
@@ -122,7 +116,7 @@ sealed partial class Keeper
             if (code != null) return Cloud.Explain(code);
             (_nest.Token, _nest.RankKey) = (null, null);
             Save();
-            _panel?.GoHome();
+            _panel?.CloseBoard();
             return null;
         });
     }
