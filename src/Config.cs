@@ -47,9 +47,23 @@ static class Config
     [Tune("Thè lưỡi", "Trung bình mấy giây thè một lần", 1, 60, 0.1)] public static float LickEvery = 7.5f;
     [Tune("Thè lưỡi", "Mỗi lần thè khoảng mấy giây", 0.3, 4, 0.05)] public static float LickTime = 2.05f;
 
-    // Đấu trường; luật chơi (tốc độ, độ quẹo, chờ hồi sinh…) nằm ở đầu server/arena.js
+    // Đấu trường. Hai số đầu là cách nhìn; từ ArenaSpeed trở xuống là luật chơi do máy chủ giữ, tên và khoảng phải khớp KNOBS trong server/arena.js.
     [Tune("Đấu trường", "Nhìn xa cỡ nào", 300, 1600, 10)] public static float ArenaView = 620f; // chiều cao cửa sổ thấy được chừng này đơn vị sân
     [Tune("Đấu trường", "Rắn lớn thì nhìn xa thêm", 0, 400, 10)] public static float ArenaViewGrow = 130f; // nhân với cỡ rắn
+    [Tune("Đấu trường", "Tốc độ bò trong sân", 100, 400, 5)] public static float ArenaSpeed = 190f;
+    [Tune("Đấu trường", "Giữ chuột lao nhanh gấp mấy lần", 1, 6, 0.1)] public static float ArenaDash = 2.4f;
+    [Tune("Đấu trường", "Lao được mấy giây thì hết sức", 0.5, 10, 0.1)] public static float ArenaDashFor = 2f;
+    [Tune("Đấu trường", "Nghỉ mấy giây thì sức đầy lại", 1, 30, 0.5)] public static float ArenaRest = 6f;
+    [Tune("Đấu trường", "Vòng quẹo rộng cỡ nào", 5, 60, 1)] public static float ArenaTurn = 14f; // số nhỏ thì quẹo gắt
+    [Tune("Đấu trường", "Rắn lớn thì quẹo rộng thêm", 0, 40, 1)] public static float ArenaTurnGrow = 11f; // nhân với cỡ rắn
+    [Tune("Đấu trường", "Chết thì chờ mấy giây", 3, 120, 1)] public static float ArenaWait = 30f;
+    [Tune("Đấu trường", "Vừa vào được che mấy giây", 0, 10, 0.5)] public static float ArenaShield = 3f;
+    [Tune("Đấu trường", "Chết mất mấy phần giờ nuôi", 0, 0.3, 0.01)] public static float ArenaLose = 0.04f; // 0,04 là 4%
+    [Tune("Đấu trường", "Luôn giữ được mấy phần", 0, 1, 0.05)] public static float ArenaKeep = 0.8f; // của số tự nuôi, chết bao nhiêu lần cũng vậy
+    [Tune("Đấu trường", "Hạt chứa mấy phần số vừa mất", 0, 1, 0.05)] public static float ArenaDrop = 0.8f; // bằng 1 thì rủ nhau chết qua chết lại không lỗ
+    [Tune("Đấu trường", "Con bé chết để lại mấy giờ nuôi", 0, 2, 0.05)] public static float ArenaLeast = 0.2f; // một icon cỡ vừa là 0,1
+    [Tune("Đấu trường", "Ăn mấy giờ hạt thì bớt thấm", 1, 50, 1)] public static float ArenaSlow = 5f; // tính trong một ngày; số to thì mau lớn hơn
+    [Tune("Đấu trường", "Hạt nằm mấy giây thì tan", 5, 120, 5)] public static float ArenaRot = 40f;
 
     // Âm thanh
     [Tune("Âm thanh", "Tiếng xì khi thè lưỡi to cỡ nào (0 là tắt)", 0, 1, 0.01)] public static float HissVolume = 0.01f;

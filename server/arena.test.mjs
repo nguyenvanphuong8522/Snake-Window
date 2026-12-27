@@ -1,7 +1,9 @@
 // node --test server/arena.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Field, Room, RULES } from './arena.js';
+import { readFileSync } from 'node:fs';
+import { Field, Room, RULES, adopt } from './arena.js';
+import { Arena } from './worker.js';
 import { openDb, serve } from './local.mjs';
 
 const beats = seconds => Math.round(seconds * RULES.rate);
@@ -231,6 +233,18 @@ test('nối thật qua WebSocket trên máy, có đếm người chơi', async t
   assert.equal((await fetch(`http://127.0.0.1:${port}/arena`)).status, 404);
 });
 
+test('lao nhanh cỡ nào cũng không xuyên qua thân con bé nhất', () => {
+  const was = RULES.dash;
+  try {
+    for (const dash of [1.9, 3, 5]) for (let i = 0; i < 40; i++) {
+      RULES.dash = dash;
+      const f = new Field(steady()), a = put(f, 1, 0, 0, 0), b = put(f, 2, 80 + i, 130, Math.PI / 2);
+      for (let k = 0; k < 14 && a.alive; k++) { a.boost = true; f.step(); }
+      assert.ok(!a.alive && b.alive, `${dash} ${i}`);
+    }
+  } finally { RULES.dash = was; }
+});
+
 // ------------------------------------------------------------------ hạt, lớn lên, gầy đi
 
 const total = f => [...f.food.values()].reduce((n, b) => n + b.worth, 0);
@@ -298,3 +312,59 @@ test('vào sân thì thấy hạt, nhận cỡ mới của mọi người, và s
   assert.deepEqual(saved, [['n1', s.arena]]);
   const c = await join(3, { v: 2 }); assert.ok(c.last('food').bits.length % 6 === 0 && c.all('food').length === 1);
 });
+
+// ------------------------------------------------------------------ số từ bảng chỉnh
+
+/** Trả luật về như cũ sau khi thử. */
+const keeping = async act => {
+  const was = structuredClone(RULES);
+  try { await act(); } finally { Object.assign(RULES, was); }
+};
+
+test('mọi số Arena trong Config.cs đều có chỗ ở đây, cùng khoảng kéo', () => keeping(() => {
+  const text = readFileSync(new URL('../src/Config.cs', import.meta.url), 'utf8');
+  const all = [...text.matchAll(/\[Tune\("[^"]*", "[^"]*", ([\d.]+), ([\d.]+), [\d.]+\)\] public static float (Arena\w+)/g)].filter(m => !m[3].startsWith('ArenaView'));
+  assert.equal(all.length, 14);
+  const flat = () => Object.values(RULES).flat();
+  for (const [, min, max, name] of all) for (const [push, stop] of [[-1e9, +min], [1e9, +max]]) {
+    adopt({ [name]: push === -1e9 ? 1e9 : -1e9 }); // chắc chắn đang ở đầu kia
+    const before = flat();
+    assert.ok(adopt({ [name]: push }), name);
+    const moved = flat().filter((v, i) => v !== before[i]);
+    assert.deepEqual(moved, [stop], name);
+  }
+}));
+
+test('số hỏng hay tên lạ thì bỏ qua', () => keeping(() => {
+  const was = JSON.stringify(RULES);
+  for (const bad of [null, undefined, 5, 'x', [], {}, { ArenaDash: '3' }, { ArenaDash: NaN }, { ArenaDash: null }, { rate: 1 }, { dash: 5 }]) assert.equal(adopt(bad), false);
+  assert.equal(JSON.stringify(RULES), was);
+}));
+
+test('đổi luật giữa ván: mọi người biết ngay, rắn và điểm vẫn còn', () => keeping(async () => {
+  const { r, join, pass, wiggle } = room(steady(), 0.3), a = await join(1), b = await join(2), s = r.people.get('n1').snake;
+  pass(1, wiggle(a, b)); s.score = 3;
+  const at = { x: s.x, y: s.y, far: s.far }, count = a.all('hi').length;
+  assert.ok(r.retune({ ArenaDash: 3.3, ArenaTurn: 20 }));
+  assert.deepEqual([a.last('hi').rules.dash, a.last('hi').rules.turn[0], b.last('hi').rules.dash], [3.3, 20, 3.3]);
+  assert.deepEqual({ x: s.x, y: s.y, far: s.far }, at);
+  assert.ok(a.all('in').some(m => m.id === s.id && m.score === 3 && m.alive && m.trail.length >= 4));
+  assert.equal(r.retune({ ArenaDash: 3.3 }), false);
+  r.retune({ ArenaRot: 77 }); // máy người chơi không cần biết số này
+  assert.equal(a.all('hi').length, count + 1);
+  pass(1, wiggle(a, b)); assert.ok(a.open && b.open);
+}));
+
+test('sân trên mạng tự đọc số tác giả gửi, nhớ cho lần sau, và không đọc được thì vẫn chạy', t => keeping(async () => {
+  const kept = new Map(), jobs = [], ctx = { storage: { get: async k => kept.get(k), put: async (k, v) => kept.set(k, v) }, waitUntil: p => jobs.push(p), blockConcurrencyWhile: f => jobs.push(f()) };
+  let asked = 0, answer = async () => new Response(JSON.stringify({ version: '1.25.0', numbers: { ArenaDash: 2.9, LickEvery: 5 } }));
+  t.mock.method(globalThis, 'fetch', async url => { asked++; assert.match(String(url), /^https:\/\/raw\.githubusercontent\.com\/.*\/config\/config\.json$/); return answer(); });
+  const one = new Arena(ctx, {}); await Promise.all(jobs);
+  await one.pull(); await one.pull();
+  assert.deepEqual([asked, RULES.dash, kept.get('numbers').ArenaDash], [1, 2.9, 2.9]);
+  RULES.dash = 1; jobs.length = 0; new Arena(ctx, {}); await Promise.all(jobs);
+  assert.equal(RULES.dash, 2.9);
+  t.mock.method(console, 'error', () => {});
+  for (answer of [async () => new Response('', { status: 404 }), async () => new Response('hỏng'), async () => { throw new Error('mạng'); }, async () => new Response('null')]) { one.pulled = 0; await one.pull(); }
+  assert.equal(RULES.dash, 2.9);
+}));

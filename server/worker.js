@@ -94,6 +94,9 @@ export async function findPlayer(db, key) {
 export const keepArena = (db, id, { arena, fed, day }) => db.prepare('UPDATE players SET arena = ?, fed = ?, day = ? WHERE id = ?').bind(arena, fed, day, id).run();
 
 /** Đấu trường: một chương trình duy nhất giữ cả sân trong bộ nhớ, chỉ chạy khi có người chơi. */
+// Số trong bảng chỉnh mà tác giả bấm "Gửi cho người chơi"; app cũng đọc đúng file này, xem Numbers.cs.
+const NUMBERS = 'https://raw.githubusercontent.com/nguyenvanphuong8522/Snake-Window/config/config.json', ASK_EVERY = 300_000;
+
 export class Arena {
   constructor(ctx, env) {
     this.ctx = ctx;
@@ -101,7 +104,11 @@ export class Arena {
     this.room.save = (who, what) => ctx.waitUntil(keepArena(env.DB, who, what).catch(e => console.error('arena', e)));
     this.loop = null;
     this.spent = { day: 0, calls: 0, seconds: 0 };
-    ctx.blockConcurrencyWhile(async () => { this.spent = await ctx.storage.get('spent') ?? this.spent; });
+    this.pulled = 0;
+    ctx.blockConcurrencyWhile(async () => {
+      this.spent = await ctx.storage.get('spent') ?? this.spent;
+      this.room.retune(await ctx.storage.get('numbers')); // của lần trước, để vào sân là có ngay
+    });
   }
 
   async fetch(request) {
@@ -122,8 +129,22 @@ export class Arena {
     if (this.loop === null) {
       this.saved = Date.now();
       this.loop = setInterval(() => this.beat(), 25);
+      this.ctx.waitUntil(this.pull());
     }
     return new Response(null, { status: 101, webSocket: client });
+  }
+
+  /** Có người trong sân thì năm phút lại xem tác giả có gửi số mới không. Không đọc được thì cứ dùng số đang có. */
+  async pull() {
+    const now = Date.now();
+    if (now - this.pulled < ASK_EVERY) return;
+    this.pulled = now;
+    try {
+      const answer = await fetch(NUMBERS);
+      if (!answer.ok) return;
+      const text = await answer.text(), numbers = text.length < 50_000 ? JSON.parse(text).numbers : null;
+      if (this.room.retune(numbers)) await this.ctx.storage.put('numbers', numbers);
+    } catch (e) { console.error('numbers', e); }
   }
 
   get tired() { return this.spent.calls > ARENA_CALLS || this.spent.seconds > ARENA_SECONDS; }
@@ -145,6 +166,7 @@ export class Arena {
     this.saved = now;
     this.ctx.waitUntil(this.ctx.storage.put('spent', this.spent));
     if (this.tired) this.room.shut('quota');
+    if (!quiet) this.ctx.waitUntil(this.pull());
     if (quiet) { clearInterval(this.loop); this.loop = null; }
   }
 }

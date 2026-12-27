@@ -6,6 +6,7 @@ namespace SnakePet;
 sealed partial class Keeper
 {
     ArenaWindow? _arena;
+    public bool InArena => _arena != null;
 
     public void ShowArena()
     {

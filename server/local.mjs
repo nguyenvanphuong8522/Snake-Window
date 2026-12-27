@@ -100,6 +100,13 @@ export function serve(env, port, extra = 0) {
   const server = createServer(async (req, res) => {
     const chunks = [];
     for await (const c of req) chunks.push(c);
+    if (req.method === 'POST' && req.url === '/arena/rules') { // bảng chỉnh số kéo tới đâu thì sân đổi tới đó; trên mạng không có đường này
+      let numbers;
+      try { numbers = JSON.parse(Buffer.concat(chunks).toString()); } catch { numbers = null; }
+      room.retune(numbers);
+      res.writeHead(200, { 'content-type': 'application/json' });
+      return res.end('{"ok":true}');
+    }
     const answer = await worker.fetch(new Request(`http://localhost${req.url}`, {
       method: req.method, headers: req.headers, ...(chunks.length && { body: Buffer.concat(chunks) }),
     }), env);

@@ -5,11 +5,13 @@
 // Người chơi gửi lên: tin đầu là JSON {t:'hello', v, key, color, pattern}, sau đó chỉ gửi 4 byte: hướng (2 byte), đang lao, số thứ tự của lần gửi.
 // Máy chủ gửi về: JSON cho những việc lâu lâu mới có, và ảnh chụp sân dạng nhị phân 10 lần mỗi giây, xem snapshot().
 
+// Những số có tên trong KNOBS ở dưới thì chỉnh bằng bảng chỉnh số (dotnet run -c Tune), không cần sửa ở đây: số ở đây chỉ dùng
+// khi chưa nhận được số từ bảng.
 export const RULES = {
   rate: 20,          // mỗi giây tính chừng này nhịp
   every: 2,          // mấy nhịp thì gửi ảnh chụp một lần
   speed: 190,        // mọi con bò nhanh như nhau, đơn vị mỗi giây
-  dash: 1.9,         // lao nhanh gấp mấy lần
+  dash: 2.4,         // lao nhanh gấp mấy lần
   dashFor: 2,        // lao được mấy giây thì hết sức
   rest: 6,           // nghỉ mấy giây thì sức đầy lại
   again: 0.25,       // cạn sức rồi thì phải hồi tới mức này mới lao tiếp được
@@ -34,6 +36,28 @@ export const RULES = {
   rot: 40,           // hạt nằm mấy giây rồi tan
   heap: 500,         // cả sân nhiều nhất chừng này hạt
 };
+
+/** Số nào trong Config.cs ứng với số nào ở trên, được từ đâu tới đâu, và là số thứ mấy nếu đó là một dãy. Khoảng khớp với Config.cs. */
+const KNOBS = {
+  ArenaSpeed: ['speed', 100, 400], ArenaDash: ['dash', 1, 6], ArenaDashFor: ['dashFor', 0.5, 10], ArenaRest: ['rest', 1, 30],
+  ArenaTurn: ['turn', 5, 60, 0], ArenaTurnGrow: ['turn', 0, 40, 1], ArenaWait: ['wait', 3, 120], ArenaShield: ['shield', 0, 10],
+  ArenaLose: ['lose', 0, 0.3], ArenaKeep: ['keep', 0, 1], ArenaDrop: ['drop', 0, 1], ArenaLeast: ['least', 0, 2], ArenaSlow: ['slow', 1, 50, 0], ArenaRot: ['rot', 5, 120],
+};
+
+/** Dùng các số tác giả vừa chỉnh; tên lạ hay số hỏng thì bỏ qua. Trả về true nếu có gì đổi. */
+export function adopt(numbers) {
+  let changed = false;
+  for (const [name, [rule, min, max, at]] of Object.entries(KNOBS)) {
+    const value = numbers?.[name];
+    if (typeof value !== 'number' || !Number.isFinite(value)) continue;
+    const good = Math.min(max, Math.max(min, value)), [box, slot] = at === undefined ? [RULES, rule] : [RULES[rule], at];
+    if (box[slot] === good) continue;
+    box[slot] = good;
+    changed = true;
+  }
+  return changed;
+}
+
 const RADIUS = 6.5, LENGTH = 360; // của con cỡ 1, khớp SetSize trong Snake.cs
 const TAU = Math.PI * 2;
 
@@ -61,7 +85,7 @@ export class Field {
    * grown là mức lớn tự nuôi, 0..1. past là {arena, fed, day}: đấu trường đã cho thêm (hay lấy bớt) mấy giờ, và hôm nay đã ăn mấy giờ hạt.
    */
   add(id, grown, past = {}) {
-    const s = { id, base: raised(grown), arena: past.arena ?? 0, fed: past.fed ?? 0, day: past.day ?? 0, score: 0, alive: false, back: 0, x: 0, y: 0, angle: 0, want: 0, boost: false, tired: false, power: 1, shield: 0, seen: 0, trail: [], far: 0 };
+    const s = { id, base: raised(grown), arena: past.arena ?? 0, fed: past.fed ?? 0, day: past.day ?? 0, score: 0, alive: false, back: 0, x: 0, y: 0, angle: 0, want: 0, boost: false, tired: false, power: 1, shield: 0, seen: 0, trail: [], far: 0, went: 0 };
     this.fit(s);
     this.snakes.set(id, s);
     return s;
@@ -187,7 +211,7 @@ export class Field {
       const side = Math.atan2(s.y, s.x), lean = Math.atan2(Math.sin(s.angle - side), Math.cos(s.angle - side));
       if (Math.abs(lean) < Math.PI / 2) s.angle = side + (lean < 0 ? -Math.PI / 2 : Math.PI / 2);
     }
-    const went = Math.hypot(s.x - x, s.y - y);
+    const went = s.went = Math.hypot(s.x - x, s.y - y);
     if (went < 0.5) return;
     s.far += went;
     s.trail.push({ x: s.x, y: s.y, at: s.far });
@@ -196,9 +220,16 @@ export class Field {
     if (old > 8) s.trail.splice(0, old); // dọn từng mớ cho đỡ tốn
   }
 
-  /** Mõm của a có đang chạm thân b không. */
+  /** Mõm của a có chạm thân b không, xét cả quãng vừa đi trong nhịp này: lao nhanh thì một nhịp dài hơn bề dày con bé. */
   touches(a, b) {
-    const nose = a.r * 0.62, x = a.x + Math.cos(a.angle) * a.r * 1.5, y = a.y + Math.sin(a.angle) * a.r * 1.5;
+    const steps = Math.max(1, Math.ceil(a.went / 19));
+    for (let i = 0; i < steps; i++) if (this.meets(a, b, a.went * i / steps)) return true;
+    return false;
+  }
+
+  /** Như trên, nhưng lúc mõm còn cách chỗ hiện giờ một quãng behind. */
+  meets(a, b, behind) {
+    const nose = a.r * 0.62, ahead = a.r * 1.5 - behind, x = a.x + Math.cos(a.angle) * ahead, y = a.y + Math.sin(a.angle) * ahead;
     const reach = nose + b.r;
     if (Math.hypot(x - b.x, y - b.y) > b.length + reach) return false;
     const t = b.trail, whole = Math.max(60, Math.min(b.length, b.far)); // vừa ra sân thì thân còn ngắn
@@ -302,14 +333,36 @@ export class Room {
     const now = this.now();
     Object.assign(p, { line: link.line, link, heard: now, moved: now, told: null });
     link.person = p;
-    this.tell(p, { t: 'hi', id: p.snake.id, tick: this.field.tick, radius: Math.round(this.field.radius), rules: { rate: RULES.rate, every: RULES.every, speed: RULES.speed, dash: RULES.dash, dashFor: RULES.dashFor, rest: RULES.rest, again: RULES.again, turn: RULES.turn, wait: RULES.wait } });
-    for (const q of this.people.values()) if (q !== p) this.tell(p, this.card(q, true));
-    this.all(this.card(p, true));
+    for (const q of this.people.values()) if (q !== p) this.tell(q, this.card(p, true));
     p.shown = p.snake.size;
-    this.tell(p, this.meal([...this.field.food.values()]));
-    this.report(p);
+    this.greet(p);
     if (!p.snake.alive && p.snake.back <= this.field.time) this.born(p);
-    else if (!p.snake.alive) this.tell(p, { t: 'wait', for: +(p.snake.back - this.field.time).toFixed(1) });
+  }
+
+  /** Những luật mà máy người chơi cũng cần biết để đoán trước đường đi của rắn mình. */
+  get rules() {
+    const { rate, every, speed, dash, dashFor, rest, again, turn, wait } = RULES;
+    return { rate, every, speed, dash, dashFor, rest, again, turn, wait };
+  }
+
+  /** Kể lại từ đầu cho một người: luật, ai đang ở đâu, hạt nào còn nằm đó. */
+  greet(p) {
+    this.tell(p, { t: 'hi', id: p.snake.id, tick: this.field.tick, radius: Math.round(this.field.radius), rules: this.rules });
+    for (const q of this.people.values()) if (q !== p) this.tell(p, this.card(q, true));
+    this.tell(p, this.card(p, true));
+    this.tell(p, this.meal([...this.field.food.values()]));
+    p.told = null;
+    this.report(p);
+    const s = p.snake;
+    if (!s.alive && s.back > this.field.time) this.tell(p, { t: 'wait', for: +(s.back - this.field.time).toFixed(1) });
+  }
+
+  /** Đổi luật ngay giữa ván. Luật nào máy người chơi cũng dùng thì phải báo cho họ, không thì họ đoán sai đường đi. */
+  retune(numbers) {
+    const was = JSON.stringify(this.rules);
+    if (!adopt(numbers)) return false;
+    if (JSON.stringify(this.rules) !== was) for (const p of this.people.values()) if (p.line) this.greet(p);
+    return true;
   }
 
   /** Một người, kèm vệt thân nếu đang bò, để máy khác vẽ được ngay. */

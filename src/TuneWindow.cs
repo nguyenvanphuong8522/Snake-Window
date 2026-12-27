@@ -123,6 +123,28 @@ sealed partial class TuneWindow : Form
         _say = new Label { Bounds = new Rectangle(Px(12), Px(140), Px(446), Px(24)), ForeColor = Color.FromArgb(112, 122, 110), Text = "Kéo là đổi ngay. Rắn ở đây là rắn thử, không đụng tới rắn bạn đang nuôi." };
         foot.Controls.Add(_say);
         Fill();
+        _tell.Tick += (_, _) => TellArena();
+        _tell.Start();
+        FormClosed += (_, _) => _tell.Dispose();
+    }
+
+    readonly System.Windows.Forms.Timer _tell = new() { Interval = 300 };
+    Dictionary<string, double> _told = [];
+    long _toldAt;
+    bool _telling;
+
+    /// <summary>Báo luật đấu trường đang kéo cho máy chủ thử. Đang ở trong sân thì lâu lâu báo lại, phòng khi máy chủ vừa mở lại.</summary>
+    async void TellArena()
+    {
+        var now = _rows.Where(r => r.Field.Name.StartsWith("Arena")).ToDictionary(r => r.Field.Name, r => r.Value);
+        bool moved = _told.Count > 0 && now.Any(n => _told[n.Key] != n.Value), stale = Environment.TickCount64 - _toldAt > 3000;
+        if (_telling || !moved && !(stale && (_told.Count == 0 || _keeper.InArena))) return;
+        _telling = true;
+        var (_, error) = await Cloud.Ask<object>(HttpMethod.Post, "/arena/rules", now);
+        _telling = false;
+        if (IsDisposed) return;
+        (_told, _toldAt) = (now, Environment.TickCount64);
+        if (moved) Say(error == null ? "Sân đã đổi theo." : "Máy chủ thử chưa mở, nên luật đấu trường chưa đổi được.");
     }
 
     void Say(string text) => _say.Text = text;
