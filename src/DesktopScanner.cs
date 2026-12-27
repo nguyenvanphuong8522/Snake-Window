@@ -58,6 +58,24 @@ static unsafe class DesktopScanner
         return (false, open == 0);
     }
 
+    public static bool Topmost(nint h) => (Native.GetWindowLong(h, -20) & Native.WS_EX_TOPMOST) != 0;
+
+    /// <summary>Có cửa sổ "luôn trên cùng" của phần mềm khác đang che một mảng đáng kể của cửa sổ này không.</summary>
+    public static bool Buried(nint window)
+    {
+        if (!TryGetAppWindow(window, out var own)) return false;
+        Found.Clear();
+        Native.EnumWindows(&OnWindow, 0);
+        foreach (var hwnd in Found)
+        {
+            if (hwnd == window) break;
+            if (!Topmost(hwnd) || Control.FromHandle(hwnd) != null || !TryGetAppWindow(hwnd, out var box)) continue;
+            float w = Math.Min(own.R, box.R) - Math.Max(own.L, box.L), h = Math.Min(own.B, box.B) - Math.Max(own.T, box.T);
+            if (w > 0 && h > 0 && w * h > 0.15f * (own.R - own.L) * (own.B - own.T)) return true;
+        }
+        return false;
+    }
+
     static bool HoldsIcons(nint h) => Native.FindWindowEx(h, 0, "SHELLDLL_DefView", null) != 0;
 
     static bool TryGetAppWindow(nint h, out Box box)

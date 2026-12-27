@@ -28,9 +28,10 @@ static class Config
     [Tune("Động tác ăn (giây)", "Miệng chạm icon lúc", 0.8, 4, 0.1)] public static float ContactAt = 0.8f;
     [Tune("Động tác ăn (giây)", "Bắt đầu ngẩng đầu lúc", 0.8, 8, 0.1)] public static float RiseAt = 4.5f; // không sớm hơn ContactAt, để kịp ngoạm
     [Tune("Động tác ăn (giây)", "Ngẩng trong bao lâu", 0.3, 6, 0.1)] public static float RiseTime = 5f;
-    [Tune("Động tác ăn (giây)", "Nuốt hết lúc", 1.3, 12, 0.1)] public static float SwallowAt = 6f;
+    [Tune("Động tác ăn (giây)", "Nuốt hết lúc", 1.3, 12, 0.1)] public static float SwallowAt = 5.5f;
     [Tune("Động tác ăn (giây)", "Xong bữa lúc", 1.7, 15, 0.1)] public static float BiteTime = 10f;
-    [Tune("Động tác ăn (giây)", "Hàm nhích mấy lần", 1, 15, 1)] public static int JawSteps = 12;
+    [Tune("Động tác ăn (giây)", "Hàm nhích mấy lần", 1, 15, 1)] public static int JawSteps = 6;
+    [Tune("Động tác ăn (giây)", "Cú nuốt cuối kéo dài", 0.5, 3, 0.1)] public static float LastGulp = 3f; // khựng lại, há rộng, đớp nốt rồi ngửa đầu nuốt ực; dài hơn một nấc thường thì nuốt hết trễ đi bấy nhiêu
 
     // Chóng mặt
     [Tune("Chóng mặt", "Choáng mấy giây (0 là tắt)", 0, 5, 0.1)] public static float DizzySeconds = 1f; // tính từ lúc đáp xuống

@@ -12,7 +12,7 @@ public sealed partial class Snake
     Vector2 _food;        // tâm vòng cuốn
     Vector2 _foodFrom;    // chỗ con mồi được thả
     Vector2 _served0;     // tâm vòng cuốn lúc vạch đường, để cả đường đi theo khi cửa sổ bị kéo
-    float _eatTime, _biteTime, _foodWidth, _wide, _under, _foodFall, _gape, _slack;
+    float _eatTime, _biteTime, _foodWidth, _wide, _under, _foodFall, _gape, _slack, _toss;
     long _plate;          // đang nằm trên khối nào
     Box _plateBox;
     bool _served, _swallowed;
@@ -47,7 +47,7 @@ public sealed partial class Snake
     /// <summary>Con mồi khuất hẳn khi vào sâu tới đây, tính từ khớp hàm: đó là mép tấm màng nối hai hàm.</summary>
     public float CheekDepth => (0.36f + 0.42f * Cover) * JawLength * MathF.Cos(JawAngle / 2);
     /// <summary>Tấm màng ở khoé miệng đã trùm ra phía chót mõm tới đâu, 0..1.</summary>
-    public float Cover => Smooth(Engulfed) * (1 - Smooth((_biteTime - Config.SwallowAt) / 0.7f));
+    public float Cover => Smooth(Engulfed) * (1 - Smooth((_biteTime - Gone) / 0.7f));
     /// <summary>Tâm con mồi cách khớp hàm bao xa, dọc theo đường giữa hai hàm.</summary>
     public float FoodDepth
     {
@@ -63,6 +63,11 @@ public sealed partial class Snake
     public float Engulfed { get; private set; }
     /// <summary>Con mồi đã bị ngậm chặt tới đâu, 0..1; ngậm chặt rồi thì nó đi theo miệng.</summary>
     public float Carried => Smooth((_biteTime - Config.ContactAt) / 0.3f);
+    /// <summary>Một nấc nhích thường dài bao lâu; cú cuối bắt đầu lúc nào; nuốt hết lúc nào.</summary>
+    static float Beat => Math.Max(0.01f, (LastFrom - Config.ContactAt) / Math.Max(1, Config.JawSteps - 1));
+    static float LastFrom => Math.Min(Config.SwallowAt - (Config.SwallowAt - Config.ContactAt) / Config.JawSteps,
+        Math.Max((Config.ContactAt + Config.BiteTime - 0.4f) / 2, Config.BiteTime - 0.4f - Config.LastGulp)); // bữa ngắn quá thì bắt đầu sớm hơn, cho nó đủ thời gian
+    static float Gone => Math.Min(LastFrom + Config.LastGulp, Config.BiteTime - 0.4f);
     /// <summary>Hàm nào đang nhích tới, -1..1.</summary>
     public float Chew { get; private set; }
     /// <summary>Đang ăn dở, chưa nuốt xong.</summary>
@@ -92,7 +97,7 @@ public sealed partial class Snake
         _plateful = Math.Clamp(icon, 24, 128) * _scale;
         FoodSize = new Vector2(_plateful);
         _served = _swallowed = false;
-        _eatTime = _biteTime = _foodFall = JawAngle = Engulfed = Chew = 0;
+        _eatTime = _biteTime = _foodFall = JawAngle = Engulfed = Chew = _toss = 0;
         _gulp = default;
         return true;
     }
@@ -109,6 +114,7 @@ public sealed partial class Snake
             // Trôi dần về chỗ của mình, cái trước nằm sâu hơn; cái trước tiêu xong thì cái sau dồn xuống.
             float way = 22 - apart * i - m.At;
             float push = Config.SlideSpeed * (1 + 0.7f * MathF.Sin(m.Age * 5)); // cơ bụng đẩy xuống từng nhịp
+            push += 2.2f * (1 - Smooth(m.Age / 0.7f)); // vừa nuốt ực thì họng tống mạnh một cái
             m.At += Math.Clamp(way * 0.8f, -push, push) * dt;
             m.Bulge = Math.Clamp((Config.DigestSeconds - m.Age) / 10, 0, 1);
             _heavy = Math.Max(_heavy, m.Bulge);
@@ -158,7 +164,10 @@ public sealed partial class Snake
             BendDown(bend, new Vector2(0, hinge) - (ahead * JawHinge.X + up * JawHinge.Y) * HeadRadius, face);
         }
         // Càng ngẩng lên thì cái đầu càng lắc rõ theo từng nhịp hàm, kéo con mồi lắc theo.
-        _neck[^1] += 5 * Chew * (1 - bend);
+        _neck[^1] += 5 * Chew * (1 - bend) + _toss;
+        _neck[^2] += 0.6f * _toss;
+        _neck[^3] += 0.35f * _toss;
+        _neck[^4] += 0.2f * _toss;
         for (int i = _neck.Length - 1; i >= 0; i--) _coil[i] = _coil[i + 1] + Heading(_neck[_neck.Length - 1 - i]) * _spacing;
     }
 
@@ -360,17 +369,26 @@ public sealed partial class Snake
 
         float squeeze = Math.Clamp(_eatTime - Config.WrapTime, 0, Config.SqueezeTime), wring = MathF.Sin(squeeze / Config.SqueezeTime * MathF.PI * 2);
         float grip = 1 - 0.13f * wring * wring;
-        float bend = Smooth((_eatTime - Config.WrapTime * 0.8f) / 0.8f) * (1 - Smooth((_biteTime - Config.RiseAt) / Config.RiseTime)); // ngoạm chặt rồi thì vừa ngẩng đầu vừa nuốt
+        float last = Math.Clamp((_biteTime - LastFrom) / (Gone - LastFrom), 0, 1);
+        float stall = Math.Clamp(last - 0.05f, 0, 0.33f) * (Gone - LastFrom) * (1 - Smooth((_biteTime - Gone) / 1.5f)); // khựng trước cú cuối thì cái cổ cũng đứng yên, nuốt xong mới ngẩng bù
+        float bend = Smooth((_eatTime - Config.WrapTime * 0.8f) / 0.8f) * (1 - Smooth((_biteTime - stall - Config.RiseAt) / Config.RiseTime)); // ngoạm chặt rồi thì vừa ngẩng đầu vừa nuốt
 
         // Há miệng, úp xuống ngoạm lấy, rồi hai hàm thay nhau nhích từng nấc kéo con mồi vào trong.
         // Hàm và con mồi cùng nhích, cùng dừng: không có lúc nào hàm động mà con mồi đứng yên.
-        float steps = Math.Clamp((_biteTime - Config.ContactAt) / (Config.SwallowAt - Config.ContactAt), 0, 1) * Config.JawSteps, step = MathF.Floor(steps);
+        float steps = Math.Clamp((_biteTime - Config.ContactAt) / Beat, 0, Config.JawSteps - 1), step = MathF.Floor(steps);
         float tug = Math.Min(1, (steps - step) / 0.8f), part = MathF.Sin(tug * MathF.PI);
         part *= part; // hàm nới ra rồi khép lại trong một nấc
-        Engulfed = Math.Min(1, (step + Smooth(tug)) / Config.JawSteps);
         Chew = step % 2 == 0 ? part : -part;
+        // Cú cuối thì khác: hàm cắn chặt khựng lại, bung ra thật rộng, đớp gọn phần còn lại rồi hất đầu nuốt ực và gật nhẹ một cái.
+        float seize = Smooth((last - 0.56f) / 0.22f), clench = Smooth(last / 0.1f) * (1 - Smooth((last - 0.36f) / 0.12f));
+        float gasp = Smooth((last - 0.36f) / 0.17f) * (1 - Smooth((last - 0.62f) / 0.2f)), after = _biteTime - Gone;
+        float rest = Math.Max(0.24f, 1f / Config.JawSteps);
+        Engulfed = last > 0 ? 1 - rest * (1 - seize) : (step + Smooth(tug)) * (1 - rest) / Math.Max(1, Config.JawSteps - 1);
+        _toss = 10 * Smooth(last / 0.2f) * (1 - Smooth((last - 0.5f) / 0.18f)) - 30 * Smooth((last - 0.54f) / 0.24f) * (1 - Smooth((after - 0.1f) / 0.55f))
+            + 9 * Smooth((after - 0.35f) / 0.4f) * (1 - Smooth((after - 0.7f) / 0.7f));
         float wide = 2 * MathF.Asin(Math.Min(0.8f, _foodWidth * 0.52f / JawLength)); // vừa đủ cho con mồi lọt qua
-        JawAngle = wide * Smooth((_biteTime - 0.3f) / 0.5f) * (1 - Smooth((_biteTime - Config.SwallowAt + 0.45f) / 0.8f)) * (1 + 0.12f * part + 0.2f * MathF.Sin(Engulfed * MathF.PI));
+        // Con mồi to thì hàm vốn đã há gần hết cỡ, há thêm nữa là miệng bẹt thành một đường thẳng.
+        JawAngle = wide * Smooth((_biteTime - 0.3f) / 0.5f) * (1 - Smooth((last - 0.66f) / 0.24f)) * (1 + 0.12f * part + 0.2f * MathF.Sin(Engulfed * MathF.PI) - 0.22f * clench + gasp * Math.Clamp(2.3f / wide - 1.15f, 0, 0.8f * (1 - wide / 3)));
         float above = 0.5f * _foodWidth * (1 - Smooth((_biteTime - 0.65f) / (Config.ContactAt - 0.65f)));
         // Chót mõm chạm đất thì đầu dừng lại; mẩu cuối cùng trôi nốt vào trong miệng.
         float lift = Math.Max(0, JawLength * MathF.Cos(JawAngle / 2) + 0.15f * _radius - FoodDepth - _foodWidth / 2);
@@ -405,13 +423,13 @@ public sealed partial class Snake
         Food = Vector2.Lerp(_foodFrom, _food - new Vector2(0, lift), landed);
         FoodSize = new Vector2(size * grip, size * (2 - grip));
 
-        if (_biteTime > Config.SwallowAt && !_swallowed)
+        if (_biteTime > Gone && !_swallowed)
         {
             _swallowed = true;
             _belly.Add(_gulp with { Bulge = 1 });
             _gulp = default;
         }
-        if (_biteTime >= Config.BiteTime) { JawAngle = Engulfed = Chew = 0; LieDown(); }
+        if (_biteTime >= Config.BiteTime) { JawAngle = Engulfed = Chew = _toss = 0; LieDown(); }
     }
 
     Vector2 Way(int k) => k < _route.Count ? _route[k] + _food - _served0 : _food + _coil[Count - 1 - (k - _route.Count)];

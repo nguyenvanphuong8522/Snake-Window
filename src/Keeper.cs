@@ -33,6 +33,7 @@ sealed partial class Keeper : ApplicationContext
     readonly Mailbox _mail;
     readonly nint _mailAt;
     readonly Thread _pacer;
+    readonly Front _front;
     readonly AutoResetEvent _wake = new(false);
     ColorWindow? _colors;
     MainWindow? _panel;
@@ -45,6 +46,7 @@ sealed partial class Keeper : ApplicationContext
 
     public Keeper()
     {
+        _front = new Front(Climb);
         DesktopIcons.ShowAll(); // lần trước bị tắt ngang lúc đang no thì icon vẫn còn bị giấu
         var open = _menu.Items.Add("Mở " + MainWindow.AppName, null, (_, _) => ShowPanel());
         open.Font = new Font(open.Font, FontStyle.Bold);
@@ -54,7 +56,7 @@ sealed partial class Keeper : ApplicationContext
         _menu.Items.Add("Thoát", null, (_, _) => Quit());
 
         _icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!)!;
-        _tray = new NotifyIcon { Icon = _icon, Text = MainWindow.AppName, ContextMenuStrip = _menu, Visible = true };
+        _tray = new NotifyIcon { Icon = _icon, Text = MainWindow.Caption, ContextMenuStrip = _menu, Visible = true };
         _tray.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) ShowPanel(); };
 
         _mail = new Mailbox(Read);
@@ -262,6 +264,7 @@ sealed partial class Keeper : ApplicationContext
             Hiss.Hold(_audible);
             Thud.Hold(_audible);
             GiveSpots();
+            _front.Settle();
             if (!_hidden) foreach (var pet in _pets) pet.StayInLayer();
         }
         _sinceHide += dt;
@@ -317,10 +320,31 @@ sealed partial class Keeper : ApplicationContext
 
     public void ShowPanel()
     {
-        _panel ??= new MainWindow(this, _icon);
-        if (_panel.WindowState == FormWindowState.Minimized) _panel.WindowState = FormWindowState.Normal;
-        _panel.Show();
-        _panel.Activate();
+        if (_panel == null) _front.Watch(_panel = new MainWindow(this, _icon));
+        BringUp(_panel);
+    }
+
+    /// <summary>
+    /// Hiện cửa sổ lên trước mặt. Phải hiện rồi mới bung: đang thu nhỏ mà bị đóng từ taskbar thì cửa sổ ẩn đi trong lúc thu nhỏ,
+    /// bung lúc còn ẩn thì nó nằm lại ở chỗ Windows cất cửa sổ thu nhỏ, tít ngoài màn hình.
+    /// </summary>
+    void BringUp(Form window)
+    {
+        window.Show();
+        if (window.WindowState == FormWindowState.Minimized) window.WindowState = FormWindowState.Normal;
+        if (!Screen.AllScreens.Any(s => s.WorkingArea.IntersectsWith(window.Bounds))) // màn hình nó đang nằm đã bị rút ra
+        {
+            var area = Screen.PrimaryScreen!.WorkingArea;
+            window.Location = new Point(area.X + (area.Width - window.Width) / 2, area.Y + (area.Height - window.Height) / 2);
+        }
+        window.Activate();
+        _front.Soon(); // đang được chọn sẵn mà bị che thì Windows không báo gì thêm
+    }
+
+    /// <summary>Cửa sổ vừa vượt lên lớp trên cùng thì rắn lại đứng trên nó.</summary>
+    void Climb()
+    {
+        foreach (var pet in _pets) pet.StayInLayer();
     }
 
     // ------------------------------------------------------------------ xếp hạng
@@ -444,6 +468,7 @@ sealed partial class Keeper : ApplicationContext
         _wake.Set();
         _colors?.Close();
         _panel?.Dispose();
+        _front.Dispose();
         foreach (var pet in _pets) pet.Depart();
         Hiss.Hold(false);
         Thud.Hold(false);

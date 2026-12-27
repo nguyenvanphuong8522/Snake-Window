@@ -236,9 +236,8 @@ sealed partial class Keeper
 
     void ShowTuner()
     {
-        _tuner ??= new TuneWindow(this, _icon);
-        _tuner.Show();
-        _tuner.Activate();
+        if (_tuner == null) _front.Watch(_tuner = new TuneWindow(this, _icon));
+        BringUp(_tuner);
     }
 }
 
