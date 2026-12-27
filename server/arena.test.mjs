@@ -36,10 +36,30 @@ test('đi ngang qua sau đuôi thì không sao', () => {
   assert.deepEqual(run(f, 2.5), []);
 });
 
-test('hai con đâm đầu vào nhau thì cả hai chết, không ai được điểm', () => {
-  const f = new Field(), a = put(f, 1, -200, 0, 0), b = put(f, 2, 200, 0, Math.PI);
-  assert.deepEqual(run(f, 2).map(d => [d.id, d.by]).sort(), [[1, null], [2, null]]);
-  assert.deepEqual([a.score, b.score], [0, 0]);
+test('hai con đâm đầu vào nhau thì chỉ một con chết, con kia được điểm, con nào cũng có thể thắng', () => {
+  const won = new Set();
+  for (let i = 1; i <= 40; i++) {
+    const f = new Field(steady(i * 7919)), a = put(f, 1, -200, 0, 0), b = put(f, 2, 200, 0, Math.PI), deaths = run(f, 2);
+    assert.equal(deaths.length, 1);
+    const [{ id, by }] = deaths;
+    assert.equal(id + by, 3);
+    assert.deepEqual([a.alive, b.alive, a.score, b.score], [by === 1, by === 2, by === 1 ? 1 : 0, by === 2 ? 1 : 0]);
+    won.add(by);
+  }
+  assert.equal(won.size, 2);
+});
+
+test('chạm đầu lúc cắt ngang thì con cắt sống, dù bò thường hay lao', () => {
+  for (const went of [0, 9, 23]) { // b vừa bò ngang qua trước mặt a
+    const f = new Field(steady()), a = { x: went, y: 0, angle: 0, went }, b = { x: 20, y: went, angle: Math.PI / 2, went };
+    assert.ok(f.rams(a, b) && !f.rams(b, a));
+  }
+  for (const boost of [false, true]) for (let i = -12; i <= 12; i++) {
+    const f = new Field(steady()), a = put(f, 1, -150, 0, 0), b = put(f, 2, i, 150, -Math.PI / 2);
+    const deaths = [];
+    for (let k = 0; k < 40 && !deaths.length; k++) { a.boost = b.boost = boost; deaths.push(...f.step()); }
+    assert.equal(deaths.length, 1, `${boost} ${i}`);
+  }
 });
 
 test('đang được che chở thì không chết và không hạ được ai', () => {
@@ -126,7 +146,7 @@ test('vào sân thì được thả ra và nhận ảnh chụp đều đặn', a
   assert.equal(b.all('in').length, 2);
   pass(2, wiggle(a, b));
   const shots = a.all('shot');
-  assert.ok(Math.abs(shots.length - 20) <= 1, `${shots.length}`);
+  assert.ok(Math.abs(shots.length - 2 * RULES.rate / RULES.every) <= 1, `${shots.length}`);
   const d = shots.at(-1).d, v = new DataView(d.buffer);
   assert.equal(d.length, 7 + 20);
   assert.equal(d[16], 9);

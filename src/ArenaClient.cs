@@ -424,12 +424,13 @@ sealed class ArenaClient(string key, int? color, Pattern pattern, Task first) : 
         if (tick <= _shotTick) return;
         _shotTick = tick;
         _wantRadius = BinaryPrimitives.ReadUInt16LittleEndian(d.AsSpan(4));
+        float share = _rules.Every / 2f; // tin về dày hơn thì mỗi tin nặng ký ít đi
         _late = sample > _base + 0.35 ? _late + 1 : 0;
-        if (double.IsNaN(_base) || _late >= 5 || sample < _base - 0.5) (_base, _late) = (sample, 0); // máy chủ vừa khựng lại, hoặc mới vào
-        else _base += (sample - _base) * (sample < _base ? 0.4 : 0.003);
+        if (double.IsNaN(_base) || _late >= 5 / share || sample < _base - 0.5) (_base, _late) = (sample, 0); // máy chủ vừa khựng lại, hoặc mới vào
+        else _base += (sample - _base) * (sample < _base ? 0.4 : 0.003 * share);
         // Tin tới sớm muộn thất thường, nhưng máy chủ tính đều: coi như tin nào cũng tới đúng hẹn, không thì rắn bị kéo tới kéo lui.
         at = Math.Min(at, _base + tick / _rules.Rate);
-        _jitter = Math.Max(_jitter * 0.985f, Math.Min(0.3f, (float)(sample - _base)));
+        _jitter = Math.Max(_jitter * MathF.Pow(0.985f, share), Math.Min(0.3f, (float)(sample - _base)));
 
         for (int i = 0; i < d[6]; i++)
         {
@@ -608,7 +609,8 @@ sealed class ArenaClient(string key, int? color, Pattern pattern, Task first) : 
         Send(want, boost && _alive);
         Radius += Math.Clamp(_wantRadius - Radius, -150 * dt, 150 * dt);
         Wait = Math.Max(0, Wait - dt);
-        _delay += (Math.Clamp(0.11f + _jitter, 0.13f, 0.4f) - _delay) * Math.Min(1, dt * 1.5f);
+        float gap = _rules.Every / (float)_rules.Rate; // phải luôn có sẵn ảnh chụp kế tiếp thì mới nội suy được
+        _delay += (Math.Clamp(gap + 0.01f + _jitter, gap + 0.03f, 0.4f) - _delay) * Math.Min(1, dt * 1.5f);
         if (!double.IsNaN(_base)) _played = Math.Max(_played, (now - _base - _delay) * _rules.Rate);
 
         foreach (var f in Fighters.Values)

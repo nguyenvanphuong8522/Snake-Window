@@ -9,7 +9,7 @@
 // khi chưa nhận được số từ bảng.
 export const RULES = {
   rate: 20,          // mỗi giây tính chừng này nhịp
-  every: 2,          // mấy nhịp thì gửi ảnh chụp một lần
+  every: 1,          // mấy nhịp thì gửi ảnh chụp một lần
   speed: 190,        // mọi con bò nhanh như nhau, đơn vị mỗi giây
   dash: 2.4,         // lao nhanh gấp mấy lần
   dashFor: 2,        // lao được mấy giây thì hết sức
@@ -175,11 +175,19 @@ export class Field {
     // Hết giờ che chở mà còn đang chồng lên con khác thì chờ tách ra đã, không thì chết oan.
     for (const s of ghosts) if ((s.shield -= h) <= 0 && stuck.has(s) && this.time - s.born < RULES.shield + 6) s.shield = h / 2;
 
+    // Hai con chạm đầu nhau thì chỉ một con chết, như slither.io: con sống không bị tính là đã đâm vào con kia.
+    for (const [a, into] of hits) for (const b of [...into]) {
+      const back = hits.get(b);
+      if (!back?.includes(a)) continue;
+      if (this.rams(a, b)) back.splice(back.indexOf(a), 1); // mỗi cặp chỉ xét một lần, vì lần sau không còn đủ hai chiều
+      else into.splice(into.indexOf(b), 1);
+    }
+
     const deaths = [];
-    for (const [a, into] of hits) {
-      const by = into.find(b => !hits.get(b)?.includes(a)); // hai con đâm đầu nhau thì không ai được điểm
-      deaths.push({ id: a.id, by: by?.id ?? null });
-      if (by) by.score++;
+    for (const [a, [by]] of hits) {
+      if (!by) continue;
+      deaths.push({ id: a.id, by: by.id });
+      by.score++;
     }
     for (const { id } of deaths) {
       const s = this.snakes.get(id);
@@ -218,6 +226,14 @@ export class Field {
     let old = 0;
     while (old < s.trail.length - 2 && s.trail[old + 1].at < s.far - s.length) old++;
     if (old > 8) s.trail.splice(0, old); // dọn từng mớ cho đỡ tốn
+  }
+
+  /** Hai con chạm đầu nhau thì a có phải con đâm không: con nào chĩa thẳng vào đầu con kia hơn là con đâm, con cắt ngang thì không. */
+  rams(a, b) {
+    // Xét chỗ đứng đầu nhịp, vì lao nhanh thì cuối nhịp hai đầu có thể đã vượt qua nhau.
+    const was = s => [s.x - Math.cos(s.angle) * s.went, s.y - Math.sin(s.angle) * s.went], [ax, ay] = was(a), [bx, by] = was(b);
+    const aims = Math.cos(a.angle) * (bx - ax) + Math.sin(a.angle) * (by - ay), aimed = Math.cos(b.angle) * (ax - bx) + Math.sin(b.angle) * (ay - by);
+    return Math.abs(aims - aimed) > 1e-6 ? aims > aimed : this.random() < 0.5; // ngang nhau thì may rủi
   }
 
   /** Mõm của a có chạm thân b không, xét cả quãng vừa đi trong nhịp này: lao nhanh thì một nhịp dài hơn bề dày con bé. */
