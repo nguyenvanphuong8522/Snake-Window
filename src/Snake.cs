@@ -123,6 +123,9 @@ public sealed partial class Snake
     /// <summary>Đã cuộn tròn xong và đang ngủ: không cử động gì cho tới khi được gọi dậy.</summary>
     public bool Asleep => _home && _coiling && Mode == Mode.Crawling && _anchored == Count && _head >= _coilEnd - 0.05;
 
+    /// <summary>Rắn ngủ thì quay mặt ra trước và bành mang: 0 là đang nhìn ngang, 1 là đã bành hết.</summary>
+    public float Hood { get; private set; }
+
     /// <summary>Chỗ ngủ cách góc phải bao xa, để cả đàn không nằm chồng lên nhau.</summary>
     public float HomeShift { get; set; }
 
@@ -310,6 +313,7 @@ public sealed partial class Snake
         if (Mode != Mode.Eating) JawAngle = _gape * 0.95f;
         _gape += ((Begging && Mode != Mode.Eating ? 0.6f : 0) - _gape) * (1 - MathF.Exp(-dt / 0.06f));
         ApplyGrowth();
+        Hood = Asleep && !Begging && Skin == Skin.Snake ? Math.Min(1, Hood + dt / 0.8f) : Math.Max(0, Hood - dt / (Mode == Mode.Held ? 0.1f : 0.25f));
 
         FollowWindows(world);
         FindPassing(world);
@@ -644,21 +648,39 @@ public sealed partial class Snake
     }
 
     /// <summary>
-    /// Rắn nghỉ kiểu hổ mang: thân khoanh thành mấy vòng chồng lên nhau trên sàn, cổ dựng lên ở giữa, đầu ngó sang trái.
-    /// Vòng khoanh nhìn ngang và hơi từ trên xuống nên là hình bầu dục dẹt; các đốt ở hai bên trông sít lại.
+    /// Rắn nghỉ kiểu hổ mang: thân nằm thành một vòng rộng nhìn hơi từ trên xuống, đuôi vòng thêm phía dưới,
+    /// cổ từ mép trong bên phải vòng vào giữa rồi dựng thẳng lên để quay mặt ra trước.
     /// </summary>
     void ArrangeCobra()
     {
-        ArrangeLoops(Upright, 2.8f * _radius, 1.05f * _radius, 1.6f * _radius, 0.5f * _radius);
-        float low = float.MinValue;
-        int rise = Upright.Length;
-        // Đuôi thon nên hạ dần xuống cho chạm sàn.
+        int rise = Standing.Length;
+        float round = 3.8f * _radius, deep = 1.7f * _radius, angle = -1.9f, height = 0, low = float.MinValue;
         for (int i = rise; i < Count; i++)
-            _coil[i].Y += Math.Max(0, _radius - RadiusAt(i)) * Math.Max(0, _coilRoll[i]);
-        for (int i = rise; i < Count; i++) low = Math.Max(low, _coil[i].Y + RadiusAt(i));
+        {
+            var (sin, cos) = MathF.SinCos(angle);
+            _coil[i] = new Vector2(-sin * round, cos * deep + height);
+            _coilRoll[i] = Math.Clamp(cos * 1.4f, -1, 1);
+            float step = _spacing / round;
+            angle -= step;
+            height += step / MathF.Tau * 1.1f * _radius;
+            round += step / MathF.Tau * 0.5f * _radius;
+        }
+        for (int i = rise - 1; i >= 0; i--)
+        {
+            float a = Standing[rise - 1 - i] * MathF.PI / 180;
+            _coil[i] = _coil[i + 1] + new Vector2(MathF.Cos(a), -MathF.Sin(a)) * _spacing;
+            _coilRoll[i] = 1;
+        }
+        // Vòng to nằm trên sàn; đuôi thon thì hạ dần xuống cho chạm sàn rồi nằm dọc theo đó.
+        for (int i = 0; i < Count - 10; i++) low = Math.Max(low, _coil[i].Y + RadiusAt(i));
+        for (int i = Count - 10; i < Count; i++)
+            _coil[i].Y = Math.Min(_coil[i].Y + (_radius - RadiusAt(i)) * Math.Max(0, _coilRoll[i]), low - RadiusAt(i));
         float x = _coil[Count - 1].X;
         for (int i = 0; i < Count; i++) _coil[i] -= new Vector2(x, low);
     }
+
+    // Như Upright, cho dáng ngủ: từ bên phải vòng vào giữa rồi thẳng đứng.
+    static readonly float[] Standing = [250, 208, 172, 136, 108, 93, 90, 90, 90, 90];
 
     // Hướng của từng khúc cổ, từ chỗ rời vòng khoanh lên tới đầu, tính bằng độ: 180 là sang trái, 90 là lên trên.
     static readonly float[] Upright = [164, 140, 114, 94, 82, 76, 80, 98, 130, 164, 180];

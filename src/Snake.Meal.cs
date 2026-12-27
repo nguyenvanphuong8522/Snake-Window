@@ -26,6 +26,12 @@ public sealed partial class Snake
 
     /// <summary>Con mồi đang ở ngay trước mặt: đứng lại há miệng chờ.</summary>
     public bool Begging { get; set; }
+    /// <summary>Đang cuốn mà cái đầu đã vòng ra sau con mồi, phải bị nó che.</summary>
+    public bool HeadBehind { get; private set; }
+    /// <summary>Đốt đang ở chỗ thân gập lại để rẽ ra sau con mồi; rẽ thoai thoải thì là vô cực.</summary>
+    public float Fold { get; private set; }
+    int _dive;     // chỗ trên đường đi mà thân bắt đầu khuất sau con mồi
+    bool _sharply; // và ở đó thân có phải gập lại không
     public float Gape => _gape;
     public Vector2 Food { get; private set; }
     public Vector2 FoodSize { get; private set; }
@@ -78,6 +84,7 @@ public sealed partial class Snake
         if (Full) return false;
         long seat = Mode == Mode.Crawling && _side == Side.Top ? _owner : 0;
         StartFalling();
+        HeadBehind = false;
         Mode = Mode.Eating;
         _plate = seat;
         _foodFrom = Food = at;
@@ -250,7 +257,8 @@ public sealed partial class Snake
         _route.Clear();
         _routeRoll.Clear();
         _routeBehind.Clear();
-        for (int i = Count - 1; i >= 0; i--) { _route.Add(_pos[i]); _routeRoll.Add(_roll[i]); _routeBehind.Add(_behind[i]); }
+        // Con mồi rơi xuống phía sau cả vòng khoanh lúc ngủ; để nửa trước nửa sau thì vòng ấy chọc qua giữa nó.
+        for (int i = Count - 1; i >= 0; i--) { _route.Add(_pos[i]); _routeRoll.Add(_roll[i]); _routeBehind.Add(false); }
         Vector2 a = _pos[0], d = _food + _coil[^1], going = a - _pos[1], coming = _coil[^2] - _coil[^1];
         float gap = Vector2.Distance(a, d), pull = Math.Clamp(gap * 0.6f, 3 * _spacing, 9 * _spacing);
         Vector2 b = a + going * (pull / Math.Max(going.Length(), 0.01f)), c = d - coming * (pull / Math.Max(coming.Length(), 0.01f));
@@ -275,6 +283,26 @@ public sealed partial class Snake
             }
             walked += part;
         }
+
+        // Cuối đường là chỗ khuất sau con mồi thì phải khuất từ lúc còn ở ngoài vòng cuốn, chứ không chui vào từ mặt trước.
+        // Còn nếu thân bò ngang qua mặt trước con mồi ra tới ngoài mép rồi mới quành lại, thì chỗ quành chính là chỗ rẽ ra sau.
+        _dive = _route.Count - 1;
+        bool turned = false;
+        if (_coilRoll[^1] < 0)
+        {
+            float half = _foodWidth / 2;
+            for (; _dive > 0; _dive--)
+            {
+                var off = _route[_dive] - _food;
+                if (Math.Abs(off.X) > half + 2.4f * _radius || off.Y < -half - 2.4f * _radius) break;
+                float step = _route[_dive].X - _route[_dive - 1].X;
+                if (turned = step * coming.X < 0 && step * off.X > 0 && Math.Abs(off.X) > half) break;
+                _routeBehind[_dive] = true;
+            }
+        }
+        Vector2 Point(int k) => k < _route.Count ? _route[k] : _food + _coil[Math.Max(0, Count - 1 - (k - _route.Count))];
+        Vector2 came = Point(_dive) - Point(Math.Max(0, _dive - 3)), goes = Point(_dive + 3) - Point(_dive);
+        _sharply = turned || _dive == _route.Count - 1 && Vector2.Dot(came, goes) < 0.2f * came.Length() * goes.Length();
     }
 
     /// <summary>Giữ vòng cuốn nằm trên mặt đang đỡ nó, đi theo khi cửa sổ bị kéo. False nếu mặt đó không còn.</summary>
@@ -339,8 +367,14 @@ public sealed partial class Snake
             _roll[i] += (roll - _roll[i]) * Math.Min(1, h * 10);
         }
 
-        float size = _plateful + (_foodWidth - _plateful) * Smooth(_eatTime / Config.WrapTime);
-        Food = Vector2.Lerp(_foodFrom, _food - new Vector2(0, lift), Smooth(_eatTime / 0.5f));
+        int nose = (int)(lead + 0.7f); // tính theo giữa cái đầu, nó dài hơn đốt cổ một chút
+        Fold = _sharply ? lead - _dive : float.PositiveInfinity;
+        HeadBehind = nose < _route.Count ? _routeBehind[nose] : nose <= end && _coilRoll[Count - 1 - (nose - _route.Count)] < 0;
+        if (Fold < 2.3f) HeadBehind = false; // gập lại thì quay hẳn lên rồi mới khuất, khỏi chìm vào thân mình
+
+        // Vòng cuốn xếp theo cỡ con mồi lúc đã thu lại, nên nó phải thu xong khi vừa rơi tới chỗ; chậm hơn thì thân đâm xuyên qua nó.
+        float landed = Smooth(_eatTime / 0.5f), size = _plateful + (_foodWidth - _plateful) * landed;
+        Food = Vector2.Lerp(_foodFrom, _food - new Vector2(0, lift), landed);
         FoodSize = new Vector2(size * grip, size * (2 - grip));
 
         if (_biteTime > Config.SwallowAt && !_swallowed)
