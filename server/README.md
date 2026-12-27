@@ -1,19 +1,22 @@
-# Máy chủ xếp hạng và tài khoản
+# Máy chủ xếp hạng, tài khoản và đấu trường
 
 | File | Để làm gì |
 |---|---|
 | `worker.js` | Máy chủ, chạy trên Cloudflare Workers |
+| `arena.js` | Luật chơi của đấu trường; mọi con số để chỉnh nằm ở đầu file |
 | `schema.sql` | Bảng dữ liệu trong D1 |
 | `wrangler.toml` | Cấu hình khi đưa lên mạng |
 | `local.mjs` | Chạy thử trên máy, không cần tài khoản |
-| `test.mjs` | Bài thử tự động |
+| `test.mjs`, `arena.test.mjs` | Bài thử tự động |
 
 ## Chạy thử trên máy (cần Node 24)
 
     node server/local.mjs
     dotnet run -c Tune
 
-Bản Tune luôn gọi tới `http://localhost:8787`, không bao giờ gửi số thử lên bảng thật. Chạy bài thử: `node --test server/test.mjs`.
+Bản Tune luôn gọi tới `http://localhost:8787`, không bao giờ gửi số thử lên bảng thật. Chạy bài thử: `node --test server/test.mjs server/arena.test.mjs`.
+
+Muốn có vài con rắn thử trong đấu trường thì thêm số con: `node server/local.mjs 8787 6`. Trên mạng không bao giờ có rắn thử.
 
 ## Trên mạng
 
@@ -54,6 +57,13 @@ Số giờ được công nhận không quá 24 giờ cộng thời gian thật 
 Xoá một tài khoản khi người chơi yêu cầu:
 
     npx wrangler d1 execute nuoi-ran --remote --command "DELETE FROM accounts WHERE user = 'email'; DELETE FROM codes WHERE user = 'email'"
+
+## Đấu trường
+
+- Cả sân nằm trong bộ nhớ của một Durable Object tên `Arena`. Có người thì chạy, người cuối cùng ra khoảng nửa phút sau thì nghỉ.
+- Máy chủ quyết định mọi thứ: rắn ở đâu, ai chết, bao giờ hồi sinh. Biệt danh và cỡ rắn lấy từ bảng `players`, không nhận từ máy người chơi.
+- Gói miễn phí mỗi ngày cho 100 000 lượt (20 tin người chơi gửi lên tính một lượt, tin gửi về không tính) và 13 000 GB-giây (một sân mở suốt ngày hết 10 800). Dùng gần hết thì sân tự đóng tới 7 giờ sáng, xem `ARENA_CALLS`, `ARENA_SECONDS` trong `worker.js`.
+- Đưa bản mới lên thì mọi người đang chơi bị ngắt rồi tự nối lại, điểm trong sân tính lại từ đầu.
 
 ## Gửi thư
 

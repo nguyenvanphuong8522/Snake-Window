@@ -37,6 +37,9 @@ jobs:
           **Cài đặt:** tải `Snake-Setup.exe` bên dưới rồi chạy. Đang có bản cũ thì nó tự thay bằng bản mới và giữ nguyên dữ liệu nuôi.
 
           **Có gì mới**
+          - Đấu trường: đưa rắn đang nuôi vào sân chung với rắn của mọi người, đúng cỡ, đúng màu và vân. Trỏ chuột để lái, giữ chuột để lao nhanh.
+          - Đâm đầu vào rắn khác là chết, 30 giây sau hồi sinh; xếp hạng trong sân theo số lần hạ. Thua trong sân không ảnh hưởng gì tới con rắn đang nuôi.
+          - Muốn vào sân thì đặt biệt danh ở bảng xếp hạng trước. Nút Đấu trường hiện số người đang chơi.
           - Rắn biết lột da: cứ lớn thêm 5% thì da đục dần, nó duỗi ra sàn, cọ mõm rồi trườn ra với màu tươi hơn, để lại lớp da cũ. Bấm vào lớp da để cất.
           - Nút "Da đã lột" trong cửa sổ chính: xem lại từng lớp da, lột ngày nào, lúc đó rắn lớn tới đâu.
           - Nắm rắn lên có sức nặng: thân trễ theo tay, rắn càng to càng ì và ném càng gần.

@@ -4,6 +4,9 @@
 //   POST /score {key, name, hours, meals, size}      gửi điểm; thêm "view": true để nhận luôn bảng và hạng của mình
 //   POST /leave {key}                                rời bảng, xoá hết dữ liệu của mình
 //
+//   GET  /arena                                      vào đấu trường, qua WebSocket; xem arena.js
+//   GET  /arena/count                                đang có mấy người trong đấu trường
+//
 //   POST /account/code     {user, what}               gửi mã 6 số tới email; what là new (đăng ký) hoặc reset (quên mật khẩu)
 //   POST /account/new      {user, proof, save, code, from?}  đăng ký, nhận thẻ đăng nhập (token); from {user, token} là tài khoản cũ được thay thế
 //   POST /account/reset    {user, proof, code}        đặt mật khẩu mới, mọi máy phải đăng nhập lại
@@ -20,6 +23,8 @@
 // Máy chủ không tin số người chơi gửi lên. Tuổi rắn không thể tăng nhanh hơn thời gian thật, nên số giờ được công nhận
 // không bao giờ quá START_HOURS cộng thời gian đã trôi qua kể từ lúc tham gia, tính bằng đồng hồ của máy chủ.
 
+import { Room } from './arena.js';
+
 const START_HOURS = 24;      // rắn nuôi từ trước khi tham gia được tính ngay tối đa chừng này, phần dư được cộng dần
 const MEALS_PER_HOUR = 150;  // ăn liên tục, mỗi lượt 3 icon, cũng không nhanh hơn được
 const GROW_HOURS = 100, BEST_MEAL = 0.3; // khớp với Config.cs: GrowHours, và MealHours nhân 3 cho icon to nhất
@@ -28,18 +33,24 @@ const TRIES = 10, COOL = 600; // gõ sai chừng này lần liền thì phải c
 const CODE_LIVES = 900, CODE_TRIES = 5;  // mã gửi qua thư sống chừng này giây, và gõ sai được chừng này lần
 const MAIL_GAP = 60, MAILS_EACH = 5, MAILS_NET = 10, MAILS_ALL = 95; // giãn cách giữa hai thư, số thư một ngày cho mỗi email, mỗi địa chỉ mạng, và cả máy chủ (gói miễn phí của Resend là 100)
 const REST = 60;             // hai lần ghi của một người cách nhau ít nhất chừng này giây
+const ARENA_CALLS = 90_000, ARENA_SECONDS = 96_000; // đấu trường tự nghỉ khi trong ngày đã dùng chừng này; gói miễn phí cho 100 000 lượt và 104 000 giây
 
 export default {
   async fetch(request, env) {
     try {
       const { pathname } = new URL(request.url), way = `${request.method} ${pathname}`;
       const account = request.method === 'POST' && pathname.startsWith('/account/') && Object.hasOwn(accounts, pathname.slice(9)) && accounts[pathname.slice(9)];
-      if (!account && !['GET /top', 'POST /score', 'POST /leave'].includes(way)) return reply({ error: 'not_found' }, 404);
+      if (!account && !['GET /arena', 'GET /arena/count', 'GET /top', 'POST /score', 'POST /leave'].includes(way)) return reply({ error: 'not_found' }, 404);
       if (env.LIMIT) { // địa chỉ mạng chỉ dùng để đếm lượt gọi, không lưu lại
         const { success } = await env.LIMIT.limit({ key: request.headers.get('cf-connecting-ip') ?? '' });
         if (!success) return reply({ error: 'too_many' }, 429);
       }
       if (way === 'GET /top') return reply({ top: await top(env.DB) });
+      if (way === 'GET /arena/count') return reply({ playing: await arenaCount(env) });
+      if (way === 'GET /arena') {
+        if (!env.ARENA || request.headers.get('upgrade')?.toLowerCase() !== 'websocket') return reply({ error: 'not_found' }, 404);
+        return await arena(env).fetch(request);
+      }
 
       const body = await read(request);
       if (account) {
@@ -59,6 +70,79 @@ export default {
     }
   },
 };
+
+const arena = env => env.ARENA.get(env.ARENA.idFromName('san'), { locationHint: 'apac' });
+
+let counted = { at: -Infinity, playing: 0 }; // hỏi sân cũng tốn lượt, nên nhớ câu trả lời mười giây
+async function arenaCount(env) {
+  if (!env.ARENA) return 0;
+  if (Date.now() - counted.at > 10_000) {
+    counted = { at: Date.now(), playing: counted.playing };
+    counted.playing = (await (await arena(env).fetch('https://san/count')).json()).playing;
+  }
+  return counted.playing;
+}
+
+/** Tìm người đã tham gia bảng xếp hạng; cỡ rắn lấy từ đây chứ không tin máy người chơi. */
+export async function findPlayer(db, key) {
+  const id = await hash(key), row = await db.prepare('SELECT name, size FROM players WHERE id = ?').bind(id).first();
+  return row && { id, name: row.name, size: row.size };
+}
+
+/** Đấu trường: một chương trình duy nhất giữ cả sân trong bộ nhớ, chỉ chạy khi có người chơi. */
+export class Arena {
+  constructor(ctx, env) {
+    this.ctx = ctx;
+    this.room = new Room(key => findPlayer(env.DB, key));
+    this.loop = null;
+    this.spent = { day: 0, calls: 0, seconds: 0 };
+    ctx.blockConcurrencyWhile(async () => { this.spent = await ctx.storage.get('spent') ?? this.spent; });
+  }
+
+  async fetch(request) {
+    this.count(1);
+    if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket') return reply({ playing: this.room.playing });
+    const { 0: client, 1: server } = new WebSocketPair();
+    server.accept();
+    server.binaryType = 'arraybuffer';
+    if (this.tired) {
+      server.send(JSON.stringify({ t: 'bye', why: 'quota' }));
+      server.close(1000, 'quota');
+      return new Response(null, { status: 101, webSocket: client });
+    }
+    const line = this.room.open(server);
+    server.addEventListener('message', e => this.ctx.waitUntil(line.message(e.data)));
+    server.addEventListener('close', () => line.closed());
+    server.addEventListener('error', () => line.closed());
+    if (this.loop === null) {
+      this.saved = Date.now();
+      this.loop = setInterval(() => this.beat(), 25);
+    }
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  get tired() { return this.spent.calls > ARENA_CALLS || this.spent.seconds > ARENA_SECONDS; }
+
+  /** Cộng vào số đã dùng hôm nay; Cloudflare tính lại từ đầu lúc 0 giờ UTC, tức 7 giờ sáng ở Việt Nam. */
+  count(calls, seconds = 0) {
+    const day = Math.floor(Date.now() / 86_400_000);
+    if (day !== this.spent.day) this.spent = { day, calls: 0, seconds: 0 };
+    this.spent.calls += calls;
+    this.spent.seconds += seconds;
+  }
+
+  beat() {
+    this.room.run();
+    const now = Date.now(), quiet = !this.room.busy;
+    if (now - this.saved < 30_000 && !quiet) return;
+    this.count(this.room.used / 20, (now - this.saved) / 1000); // hai mươi tin tính là một lượt
+    this.room.used = 0;
+    this.saved = now;
+    this.ctx.waitUntil(this.ctx.storage.put('spent', this.spent));
+    if (this.tired) this.room.shut('quota');
+    if (quiet) { clearInterval(this.loop); this.loop = null; }
+  }
+}
 
 async function score(db, id, body) {
   const name = cleanName(body.name);

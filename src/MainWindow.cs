@@ -16,7 +16,7 @@ sealed class MainWindow : Form
     readonly Sheet _home = new(); // màn hình chính; mở trang khác thì cả tấm này ẩn đi
     Panel? _page;                 // bảng xếp hạng hoặc trang tài khoản đang mở
     readonly Scene _scene;
-    readonly Pill _rest, _more, _skins, _ranks, _account, _sheds;
+    readonly Pill _rest, _more, _skins, _arena, _ranks, _account, _sheds;
     readonly Speaker _sound;
     readonly Tick _desk;
     readonly Label _ageTitle, _age, _mealsTitle, _meals, _grownTitle, _grown, _color, _pattern, _hint;
@@ -77,12 +77,16 @@ sealed class MainWindow : Form
         _sound = new Speaker(_scene);
         _sound.Click += (_, _) => { _keeper.ToggleSound(); Reload(); };
         _scene.Controls.Add(_sound);
+        _arena = AddPill("Đấu trường", () => _keeper.ShowArena());
+        _arena.Fill = Color.FromArgb(222, 240, 214);
+        _arena.Swords = true;
+        _tips.SetToolTip(_arena, "Đưa rắn vào sân chung với rắn của mọi người.\nĐâm đầu vào rắn khác là chết, 30 giây sau hồi sinh. Rắn đang nuôi không sao cả.");
         _ranks = AddPill("Xếp hạng", () => _keeper.ShowRanking());
         _ranks.Trophy = true;
         _account = AddPill("Tài khoản", () => _keeper.ShowAccount());
         _account.Person = true;
         _sheds = AddPill("Da đã lột", ShowSkins);
-        _ranks.Visible = _account.Visible = Cloud.Available;
+        _arena.Visible = _ranks.Visible = _account.Visible = Cloud.Available;
         foreach (var quiet in (Pill[])[_more, _skins, _ranks, _account, _sheds]) quiet.Fill = Track;
 
         _clock.Tick += (_, _) => Tick();
@@ -133,7 +137,7 @@ sealed class MainWindow : Form
         Font text = Face("Segoe UI", 13), small = Face("Segoe UI", 12), strong = Face("Segoe UI Semibold", 16), big = Face("Segoe UI Semibold", 19);
 
         SuspendLayout();
-        ClientSize = new Size(Px(360), Px(526));
+        ClientSize = new Size(Px(360), Px(Cloud.Available ? 570 : 526));
         Font = text;
         _home.Bounds = new Rectangle(Point.Empty, ClientSize);
         if (_page != null) _page.Bounds = _home.Bounds;
@@ -170,9 +174,11 @@ sealed class MainWindow : Form
 
         _hint.Bounds = Box(16, 431, 328, 36);
         _hint.Font = small;
-        _ranks.Bounds = Box(16, 474, 106, 36);
-        _account.Bounds = Box(127, 474, 112, 36);
-        _sheds.Bounds = Cloud.Available ? Box(244, 474, 100, 36) : Box(100, 474, 160, 36);
+        _arena.Bounds = Box(16, 474, 328, 38);
+        _arena.Font = strong;
+        _ranks.Bounds = Box(16, 520, 106, 36);
+        _account.Bounds = Box(127, 520, 112, 36);
+        _sheds.Bounds = Cloud.Available ? Box(244, 520, 100, 36) : Box(100, 474, 160, 36);
         ResumeLayout();
         foreach (var font in old) font.Dispose();
         _home.Invalidate();
@@ -272,9 +278,21 @@ sealed class MainWindow : Form
             Blend();
         }
         _scene.Live(_clock.Interval / 1000f);
+        _sinceCount += _clock.Interval / 1000f;
+        if (_sinceCount >= 60 && Cloud.Available) Count();
         if (_sinceRefresh < 1) return;
         _sinceRefresh = 0;
         Reload();
+    }
+
+    float _sinceCount = 60; // mở cửa sổ ra là hỏi ngay, sau đó mỗi phút một lần
+
+    /// <summary>Ghi lên nút đang có mấy người trong sân, để biết lúc nào vào thì vui.</summary>
+    async void Count()
+    {
+        _sinceCount = 0;
+        int? playing = await Keeper.ArenaCrowd();
+        if (!IsDisposed) Write(_arena, playing > 0 ? $"Đấu trường · {playing} người" : "Đấu trường");
     }
 
     void Blend()
@@ -289,10 +307,10 @@ sealed class MainWindow : Form
 
     // ------------------------------------------------------------------ bảng xếp hạng, tài khoản
 
-    public void ShowBoard()
+    public void ShowBoard(bool forArena = false)
     {
         if (_page is RankPage) return;
-        var board = new RankPage(_keeper, GoHome, _k);
+        var board = new RankPage(_keeper, GoHome, _k, forArena);
         Open(board, "Bảng xếp hạng");
         board.Select();
         _ = board.Look();
@@ -471,6 +489,7 @@ sealed class Pill : Button
     public Color Fill { set { if (_fill == value) return; _fill = value; Invalidate(); } }
     public bool Trophy { get; set; }
     public bool Person { get; set; }
+    public bool Swords { get; set; }
 
     /// <summary>0 là đang thức (vẽ mặt trăng), 1 là đang ngủ (vẽ mặt trời); âm là không vẽ hình.</summary>
     public float Night { set { if (_night == value) return; _night = value; Invalidate(); } }
@@ -520,10 +539,11 @@ sealed class Pill : Button
         var color = Enabled ? ForeColor : MainWindow.Mix(ForeColor, back, 0.55f);
         const TextFormatFlags Flags = TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine;
         var size = TextRenderer.MeasureText(g, Text, Font, Size, Flags);
-        int glyph = Trophy || Person ? (int)(Height * 0.5f) : _night < 0 ? 0 : (int)(Height * 0.42f), gap = glyph / 2, x = (Width - size.Width - glyph - (glyph > 0 ? gap : 0)) / 2;
+        int glyph = Trophy || Person || Swords ? (int)(Height * 0.5f) : _night < 0 ? 0 : (int)(Height * 0.42f), gap = glyph / 2, x = (Width - size.Width - glyph - (glyph > 0 ? gap : 0)) / 2;
         var spot = new RectangleF(x, (Height - glyph) / 2f, glyph, glyph);
         if (Trophy) Cup(g, spot);
         else if (Person) Head(g, spot);
+        else if (Swords) Duel(g, spot);
         else if (glyph > 0) Glyph(g, spot, color, fill);
         TextRenderer.DrawText(g, Text, Font, new Rectangle(x + (glyph > 0 ? glyph + gap : 0), 0, size.Width + 2, Height - 1), color, Flags);
     }
@@ -544,6 +564,21 @@ sealed class Pill : Button
         g.FillPath(brush, bowl);
         g.FillRectangle(brush, X(0.44f), Y(0.6f), r.Width * 0.12f, r.Height * 0.24f);
         g.FillRectangle(brush, X(0.27f), Y(0.82f), r.Width * 0.46f, r.Height * 0.14f);
+    }
+
+    /// <summary>Hai con rắn vắt chéo nhau.</summary>
+    static void Duel(Graphics g, RectangleF r)
+    {
+        foreach (int side in (ReadOnlySpan<int>)[-1, 1])
+        {
+            float X(float x) => r.X + r.Width * (0.5f + side * x);
+            float Y(float y) => r.Y + r.Height * y;
+            var color = side < 0 ? Color.FromArgb(62, 146, 84) : Color.FromArgb(222, 132, 44);
+            using var line = new Pen(color, r.Width * 0.15f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+            using var head = new SolidBrush(color);
+            g.DrawBezier(line, X(-0.42f), Y(0.95f), X(0.25f), Y(0.95f), X(-0.35f), Y(0.4f), X(0.3f), Y(0.2f));
+            g.FillEllipse(head, X(0.32f) - r.Width * 0.14f, Y(0.06f), r.Width * 0.28f, r.Height * 0.24f);
+        }
     }
 
     static void Head(Graphics g, RectangleF r)

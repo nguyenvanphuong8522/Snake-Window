@@ -24,6 +24,8 @@ static class Cloud
         }
     }
     public static bool Available => Server != null;
+    /// <summary>Địa chỉ đấu trường.</summary>
+    public static Uri? Arena => Server is { } at ? new UriBuilder(new Uri(at, "/arena")) { Scheme = at.Scheme == "https" ? "wss" : "ws" }.Uri : null;
 
     /// <summary>Hỏi máy chủ. Code là mã lỗi, null khi mọi thứ ổn; không bao giờ ném lỗi ra ngoài.</summary>
     public static async Task<(T? Answer, string? Code)> Ask<T>(HttpMethod method, string path, object? body) where T : class

@@ -48,6 +48,10 @@ static class Config
     [Tune("Thè lưỡi", "Trung bình mấy giây thè một lần", 1, 60, 0.1)] public static float LickEvery = 7.5f;
     [Tune("Thè lưỡi", "Mỗi lần thè khoảng mấy giây", 0.3, 4, 0.05)] public static float LickTime = 2.05f;
 
+    // Đấu trường; luật chơi (tốc độ, độ quẹo, chờ hồi sinh…) nằm ở đầu server/arena.js
+    [Tune("Đấu trường", "Nhìn xa cỡ nào", 300, 1600, 10)] public static float ArenaView = 620f; // chiều cao cửa sổ thấy được chừng này đơn vị sân
+    [Tune("Đấu trường", "Rắn lớn thì nhìn xa thêm", 0, 400, 10)] public static float ArenaViewGrow = 130f; // nhân với cỡ rắn
+
     // Âm thanh
     [Tune("Âm thanh", "Tiếng xì khi thè lưỡi to cỡ nào (0 là tắt)", 0, 1, 0.01)] public static float HissVolume = 0.01f;
     [Tune("Âm thanh", "Kiểu xì: 0 êm, 1 gắt, 2 trầm", 0, 2, 1)] public static int HissKind = 1;

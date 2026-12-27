@@ -1,0 +1,229 @@
+// node --test server/arena.test.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Field, Room, RULES } from './arena.js';
+import { openDb, serve } from './local.mjs';
+
+const beats = seconds => Math.round(seconds * RULES.rate);
+/** Đặt một con rắn thẳng đuột, đầu ở (x, y), quay về hướng angle. */
+function put(field, id, x, y, angle, grown = 0) {
+  const s = field.add(id, grown);
+  field.spawn(s);
+  Object.assign(s, { x, y, angle, want: angle, shield: 0, far: s.length, trail: [] });
+  for (let at = 0; at <= s.length; at += 9) s.trail.push({ x: x - Math.cos(angle) * (s.length - at), y: y - Math.sin(angle) * (s.length - at), at });
+  s.trail.push({ x, y, at: s.length });
+  return s;
+}
+function run(field, seconds, each) {
+  const deaths = [];
+  for (let i = 0; i < beats(seconds); i++) { each?.(i); deaths.push(...field.step()); }
+  return deaths;
+}
+
+test('đâm đầu vào thân con khác thì chết, con kia được điểm', () => {
+  const f = new Field(), a = put(f, 1, 0, 0, 0, 1), b = put(f, 2, -300, 250, -Math.PI / 2);
+  assert.deepEqual(run(f, 3), [{ id: 2, by: 1 }]);
+  assert.ok(a.alive && !b.alive);
+  assert.deepEqual([a.score, b.score], [1, 0]);
+  assert.ok(Math.abs(b.back - f.time - RULES.wait) < 3);
+});
+
+test('đi ngang qua sau đuôi thì không sao', () => {
+  const f = new Field();
+  put(f, 1, 0, 0, 0); put(f, 2, -420, 250, -Math.PI / 2);
+  assert.deepEqual(run(f, 2.5), []);
+});
+
+test('hai con đâm đầu vào nhau thì cả hai chết, không ai được điểm', () => {
+  const f = new Field(), a = put(f, 1, -200, 0, 0), b = put(f, 2, 200, 0, Math.PI);
+  assert.deepEqual(run(f, 2).map(d => [d.id, d.by]).sort(), [[1, null], [2, null]]);
+  assert.deepEqual([a.score, b.score], [0, 0]);
+});
+
+test('đang được che chở thì không chết và không hạ được ai', () => {
+  const f = new Field(), a = put(f, 1, 0, 0, 0, 1), b = put(f, 2, -300, 100, -Math.PI / 2);
+  b.shield = 3; b.born = f.time;
+  assert.deepEqual(run(f, 2.5), []);
+  b.shield = 0; a.shield = 3; a.born = f.time;
+  Object.assign(b, { x: a.x - 200, y: a.y + 60, angle: -Math.PI / 2, want: -Math.PI / 2 });
+  assert.deepEqual(run(f, 1), []);
+  assert.ok(a.alive && b.alive);
+});
+
+test('hết che chở lúc đang nằm chồng lên con khác thì chưa chết ngay', () => {
+  const f = new Field(), a = put(f, 1, 0, 0, 0, 1), b = put(f, 2, -200, 0, 0);
+  a.x += 0; b.shield = 0.2; b.born = f.time;
+  assert.deepEqual(run(f, 1), []);
+});
+
+test('cuộn qua thân mình thì không chết', () => {
+  const f = new Field(), a = put(f, 1, 0, 0, 0, 1);
+  assert.deepEqual(run(f, 12, () => { a.want = a.angle + 1; }), []);
+  assert.ok(a.alive);
+});
+
+test('chạm mép sân thì trượt theo mép, không chết và không kẹt', () => {
+  const f = new Field(), a = put(f, 1, f.radius - 200, 0, 0), from = a.far;
+  let out = 0;
+  assert.deepEqual(run(f, 20, () => { out = Math.max(out, Math.hypot(a.x, a.y)); }), []);
+  assert.ok(out <= f.radius && a.far - from > RULES.speed * 20 * 0.8, `${a.far - from}`);
+  assert.ok(a.trail.length < 100);
+});
+
+test('mọi con bò nhanh như nhau, con to quẹo rộng hơn', () => {
+  const way = grown => {
+    const f = new Field(), a = put(f, 1, 0, 0, 0, grown);
+    let turn = 0, last = 0;
+    run(f, 1, () => { a.want = a.angle + 2; });
+    for (last = a.angle; turn < Math.PI;) { a.want = a.angle + 2; f.step(); turn += a.angle - last; last = a.angle; }
+    return { far: a.far - a.length, time: f.time };
+  };
+  const small = way(0), big = way(1);
+  assert.ok(Math.abs(small.far / small.time - big.far / big.time) < 2);
+  assert.ok(big.time > small.time * 1.5);
+});
+
+test('lao nhanh được chừng hai giây rồi phải chờ hồi sức', () => {
+  const f = new Field(), a = put(f, 1, -1000, 0, 0);
+  a.boost = true;
+  let dashed = 0;
+  run(f, 3, () => { if (a.dashing) dashed++; });
+  assert.ok(dashed / RULES.rate > 1.8 && dashed / RULES.rate < 2.3, `${dashed / RULES.rate}`);
+  a.boost = false;
+  run(f, RULES.rest);
+  assert.equal(a.power, 1);
+});
+
+const key = n => n.toString(16).padStart(64, '0');
+/** Một sân có đồng hồ giả. */
+function room(random) {
+  let now = 1e12;
+  const r = new Room(async k => { const n = parseInt(k, 16); return n > 0 && n < 100 ? { id: 'n' + n, name: 'Rắn ' + n, size: 0 } : null; }, () => now, random);
+  const join = async (n, more) => {
+    const got = [], c = { got, open: true, all: t => got.filter(m => m.t === t), last: t => got.findLast(m => m.t === t) };
+    const line = r.open({ send: d => got.push(typeof d === 'string' ? JSON.parse(d) : { t: 'shot', d }), close: () => { c.open = false; } });
+    c.steer = (turn, dash = 0) => line.message(new Uint8Array([turn & 255, turn >> 8, dash, 9]));
+    c.raw = d => line.message(d);
+    c.drop = () => line.closed();
+    if (n !== undefined) await line.message(JSON.stringify({ t: 'hello', v: 1, key: key(n), color: 0x112233, pattern: 2, ...more }));
+    return c;
+  };
+  const pass = (seconds, each) => { for (let i = 0; i < seconds * 20; i++) { now += 50; each?.(i); r.run(); } };
+  const wiggle = (...cs) => i => { if (i % 40 === 0) for (const c of cs) if (c.open) c.steer(1000 + i % 4000); };
+  return { r, join, pass, wiggle };
+}
+
+test('vào sân thì được thả ra và nhận ảnh chụp đều đặn', async () => {
+  const { r, join, pass, wiggle } = room(), a = await join(1), b = await join(2);
+  assert.equal(a.last('hi').id, 1);
+  assert.ok(a.last('born'));
+  assert.deepEqual([a.last('in').name, a.last('in').color, a.last('in').pattern], ['Rắn 2', 0x112233, 2]);
+  assert.equal(b.all('in').length, 2);
+  pass(2, wiggle(a, b));
+  const shots = a.all('shot');
+  assert.ok(Math.abs(shots.length - 20) <= 1, `${shots.length}`);
+  const d = shots.at(-1).d, v = new DataView(d.buffer);
+  assert.equal(d.length, 7 + 20);
+  assert.equal(d[16], 9);
+  assert.equal(d[6], 2);
+  const s = r.field.snakes.get(d[7]);
+  assert.ok(Math.abs(v.getInt16(8, true) / 4 - s.x) < 1);
+  assert.equal(r.playing, 2);
+});
+
+test('khoá sai, chưa tham gia bảng, bản khác, tin bậy đều bị mời ra', async () => {
+  const { r, join } = room();
+  assert.equal((await join(100)).last('bye').why, 'join');
+  assert.equal((await join(1, { key: 'x' })).last('bye').why, 'broken');
+  assert.equal((await join(1, { v: 2 })).last('bye').why, 'version');
+  const c = await join(); await c.raw('{'); assert.equal(c.last('bye').why, 'broken');
+  const d = await join(); d.steer(1); assert.equal(d.last('bye').why, 'broken');
+  const e = await join(1); e.raw(new Uint8Array(3)); assert.equal(e.last('bye').why, 'broken');
+  const f = await join(1, { color: -5, pattern: 99 }); assert.ok(f.open);
+  assert.deepEqual([f.last('in').color, f.last('in').pattern], [null, 0]);
+  assert.equal(r.guests.size, 0);
+});
+
+test('gửi dồn dập thì bị ngắt, gửi đúng nhịp thì không', async () => {
+  const { join, pass } = room(), a = await join(1), b = await join(2);
+  for (let i = 0; i < 60; i++) a.steer(i);
+  assert.equal(a.last('bye').why, 'spam');
+  pass(30, i => { if (i % 2.5 < 1) b.steer(i); });
+  assert.ok(b.open);
+});
+
+test('chết thì chờ 30 giây, thoát ra vào lại cũng không nhanh hơn', async () => {
+  const { r, join, pass, wiggle } = room(), a = await join(1), b = await join(2), s = r.people.get('n1').snake;
+  Object.assign(s, { alive: false, back: r.field.time + RULES.wait, score: 4 });
+  pass(10, wiggle(a, b));
+  a.drop();
+  pass(5, wiggle(b));
+  const again = await join(1);
+  assert.ok(Math.abs(again.last('wait').for - 15) < 0.5);
+  assert.equal(again.last('in').score, 4);
+  pass(14, wiggle(again, b)); assert.ok(!s.alive);
+  pass(2, wiggle(again, b)); assert.ok(s.alive && again.last('born'));
+});
+
+test('mất kết nối thì rắn còn trong sân 5 giây rồi mới biến', async () => {
+  const { r, join, pass, wiggle } = room(), a = await join(1), b = await join(2), s = r.people.get('n1').snake;
+  a.drop();
+  assert.equal(r.playing, 1);
+  pass(4, wiggle(b)); assert.ok(s.alive);
+  pass(2, wiggle(b)); assert.ok(!s.alive && b.last('away').id === 1);
+  pass(RULES.memory + 1, wiggle(b)); assert.equal(r.people.size, 1);
+});
+
+test('một khoá vào từ hai máy thì máy sau thay máy trước, vẫn một con rắn', async () => {
+  const { r, join } = room(), a = await join(1), b = await join(1);
+  assert.equal(a.last('bye').why, 'elsewhere');
+  assert.ok(!a.open && b.open);
+  assert.equal(r.field.snakes.size, 1);
+  assert.equal(r.playing, 1);
+  a.drop(); assert.equal(r.playing, 1);
+});
+
+test('đầy thì báo đầy, có người ra hẳn thì vào được', async () => {
+  const { r, join, pass, wiggle } = room(), all = [];
+  for (let i = 1; i <= RULES.most; i++) all.push(await join(i));
+  assert.equal((await join(50)).last('bye').why, 'full');
+  all[0].drop();
+  pass(6, wiggle(...all.slice(1)));
+  Object.assign(r.people.get('n1').snake, { back: 0 });
+  const c = await join(50);
+  assert.ok(c.open);
+  assert.equal(r.people.size, RULES.most);
+});
+
+test('im lặng hay bỏ đó không chơi thì được mời ra, sân vắng thì đồng hồ dừng', async () => {
+  const { r, join, pass } = room(), a = await join(1), b = await join(2), c = await join();
+  pass(RULES.silent + 1, i => { if (i % 40 === 0) b.steer(5); });
+  assert.equal(a.last('bye').why, 'silent');
+  assert.equal(c.last('bye').why, 'silent');
+  pass(RULES.idle, i => { if (i % 40 === 0 && b.open) b.steer(5); });
+  assert.equal(b.last('bye').why, 'idle');
+  pass(RULES.wait + 8);
+  assert.equal(r.busy, false);
+});
+
+test('nối thật qua WebSocket trên máy, có đếm người chơi', async t => {
+  const env = { DB: openDb(':memory:') }, server = await serve(env, 0), port = server.address().port;
+  t.after(() => server.close());
+  await fetch(`http://127.0.0.1:${port}/score`, { method: 'POST', body: JSON.stringify({ key: key(7), name: 'Bảy', hours: 10, meals: 0, size: 0.09 }) });
+  const enter = k => new Promise(done => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/arena`), got = [];
+    ws.binaryType = 'arraybuffer';
+    ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', v: 1, key: key(k), color: null, pattern: 1 }));
+    ws.onmessage = e => { got.push(typeof e.data === 'string' ? JSON.parse(e.data) : e.data); if (got.length === 8) done({ ws, got }); };
+    ws.onclose = () => done({ ws, got });
+  });
+  const { ws, got } = await enter(7);
+  assert.equal(got[0].t, 'hi');
+  assert.equal(got[1].name, 'Bảy');
+  assert.ok(got.some(m => m instanceof ArrayBuffer));
+  assert.ok(got[1].size > 1.3 && got[1].size < 1.4, `${got[1].size}`);
+  assert.deepEqual(await (await fetch(`http://127.0.0.1:${port}/arena/count`)).json(), { playing: 1 });
+  ws.close();
+  assert.equal((await enter(8)).got[0].why, 'join');
+  assert.equal((await fetch(`http://127.0.0.1:${port}/arena`)).status, 404);
+});

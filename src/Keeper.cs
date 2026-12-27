@@ -306,10 +306,10 @@ sealed partial class Keeper : ApplicationContext
         (_idle, _asleep) = (idle || _covered, asleep); // không ai thấy thì chạy thưa cho nhẹ máy
     }
 
-    /// <summary>Ẩn cả đàn khi có game, video hoặc trình chiếu toàn màn hình.</summary>
+    /// <summary>Ẩn cả đàn khi có game, video, trình chiếu toàn màn hình, hoặc khi đang ở trong đấu trường.</summary>
     void CheckFullscreen()
     {
-        bool full = SHQueryUserNotificationState(out int state) == 0 && state is 2 or 3 or 4;
+        bool full = _arena != null || SHQueryUserNotificationState(out int state) == 0 && state is 2 or 3 or 4;
         if (full == _hidden) return;
         _hidden = full;
         foreach (var pet in _pets) pet.Visible = !full;
@@ -367,10 +367,10 @@ sealed partial class Keeper : ApplicationContext
     Task _sending = Task.CompletedTask; // mọi lần gửi điểm còn dở
     bool _leavingRank;
 
-    public void ShowRanking()
+    public void ShowRanking(bool forArena = false)
     {
         ShowPanel();
-        _panel!.ShowBoard();
+        _panel!.ShowBoard(forArena);
     }
 
     public Task<Board> SendScore(bool view)
@@ -479,6 +479,7 @@ sealed partial class Keeper : ApplicationContext
 #endif
         _wake.Set();
         _colors?.Close();
+        _arena?.Close();
         _panel?.Dispose();
         _front.Dispose();
         foreach (var pet in _pets) pet.Depart();
