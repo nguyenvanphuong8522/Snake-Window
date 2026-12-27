@@ -86,12 +86,14 @@ sealed partial class TuneWindow
             if (_server)
             {
                 if (_rows.Any(r => r.Changed) && !Write()) return;
+                // Đếm theo số sân thật đang dùng, không theo lần đưa lên trước: lần đầu chưa có gì để so thì số nào cũng thành "đã đổi".
+                int count = await Post.Call() is { } live ? mine.Count(n => !live.TryGetValue(n.Key, out double value) || Math.Abs(value - n.Value) > 1e-4) : changed.Count;
                 if (changed.Count > 0)
                 {
                     Say("Đang đưa lên…");
                     await Task.Run(() => Post.Send(root, now, last));
                 }
-                await Confirm(mine, changed.Count);
+                await Confirm(mine, count);
                 return;
             }
             if (last != null && changed.Count == 0 && last.Sheet?.Version == now.Version)
@@ -125,7 +127,7 @@ sealed partial class TuneWindow
             Say("Đã đưa lên, đang đợi sân thật đổi…");
             if (await Post.Call() is { } live && mine.All(n => live.TryGetValue(n.Key, out double value) && Math.Abs(value - n.Value) < 1e-4))
             {
-                Say(count > 0 ? $"Xong: sân thật đã đổi {count} số." : "Sân thật đang có đúng các số này rồi.");
+                Say(count > 0 ? $"Xong: sân thật đã đổi {count} số." : "Sân thật vốn đã dùng đúng các số này, không có gì phải đổi.");
                 return;
             }
             await Task.Delay(3500);
