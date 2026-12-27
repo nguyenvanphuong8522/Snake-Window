@@ -682,17 +682,20 @@ public sealed partial class Snake
     // Như Upright, cho dáng ngủ: từ bên phải vòng vào giữa rồi thẳng đứng.
     static readonly float[] Standing = [250, 208, 172, 136, 108, 93, 90, 90, 90, 90];
 
-    // Hướng của từng khúc cổ, từ chỗ rời vòng khoanh lên tới đầu, tính bằng độ: 180 là sang trái, 90 là lên trên.
-    static readonly float[] Upright = [164, 140, 114, 94, 82, 76, 80, 98, 130, 164, 180];
+    // Hướng của từng khúc cổ lúc ăn, từ chỗ rời vòng khoanh lên tới đầu, tính bằng độ: 180 là sang trái, 90 là lên trên.
+    // Cổ vươn ra từ nửa sau của vòng, về bên phải, rồi mới dựng lên: không phải quành gắt, và lúc cúi xuống thì có chỗ cho cằm.
+    static readonly float[] Upright = [5, 32, 66, 96, 116, 118, 108, 102, 125, 160, 180];
+    const float UprightFrom = -2.5f; // góc trên vòng mà cổ rời ra
 
     /// <summary>
     /// Các vòng khoanh chồng lên nhau rồi tới cái cổ dựng lên. Tâm vòng trên cùng là gốc toạ độ.
-    /// round là nửa bề ngang của vòng, deep là nửa bề dày khi nhìn hơi từ trên xuống, pitch là quãng giữa hai vòng, widen là phần vòng dưới rộng thêm.
+    /// round là nửa bề ngang của vòng, deep là nửa bề dày khi nhìn hơi từ trên xuống, pitch là quãng giữa hai vòng.
+    /// from là góc trên vòng mà cổ rời ra, twist là số khúc cổ để da xoay dần từ hướng của vòng sang hướng của cổ.
     /// </summary>
-    void ArrangeLoops(ReadOnlySpan<float> neck, float round, float deep, float pitch, float widen)
+    void ArrangeLoops(ReadOnlySpan<float> neck, float round, float deep, float pitch, float from, int twist)
     {
         int rise = neck.Length;
-        float angle = -0.5f, height = 0;
+        float angle = from, height = 0;
         for (int i = rise; i < Count; i++)
         {
             // Hai đầu vòng bo tròn bằng bề dày thân để hoa văn không bị gãy.
@@ -701,14 +704,13 @@ public sealed partial class Snake
             _coilRoll[i] = Math.Clamp(MathF.Cos(angle) * 1.4f, -1, 1);
             float step = _spacing / (flat * 1.5f + deep);
             angle -= step;
-            height += step / MathF.Tau * pitch;
-            round += step / MathF.Tau * widen;
+            height += step / MathF.Tau * pitch * (0.3f + 0.7f * (RadiusAt(i) - SwellAt(i)) / _radius); // khúc đuôi mảnh thì các vòng xếp sát hơn
         }
         for (int i = rise - 1; i >= 0; i--)
         {
             float a = neck[rise - 1 - i] * MathF.PI / 180;
             _coil[i] = _coil[i + 1] + new Vector2(MathF.Cos(a), -MathF.Sin(a)) * _spacing;
-            _coilRoll[i] = 1;
+            _coilRoll[i] = _coilRoll[rise] + (1 - _coilRoll[rise]) * Smooth((float)(rise - i) / twist);
         }
     }
 

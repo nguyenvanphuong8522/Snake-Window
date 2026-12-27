@@ -28,9 +28,9 @@ static class Config
     [Tune("Động tác ăn (giây)", "Miệng chạm icon lúc", 0.8, 4, 0.1)] public static float ContactAt = 0.8f;
     [Tune("Động tác ăn (giây)", "Bắt đầu ngẩng đầu lúc", 0.8, 8, 0.1)] public static float RiseAt = 4.5f; // không sớm hơn ContactAt, để kịp ngoạm
     [Tune("Động tác ăn (giây)", "Ngẩng trong bao lâu", 0.3, 6, 0.1)] public static float RiseTime = 5f;
-    [Tune("Động tác ăn (giây)", "Nuốt hết lúc", 1.3, 12, 0.1)] public static float SwallowAt = 7f;
+    [Tune("Động tác ăn (giây)", "Nuốt hết lúc", 1.3, 12, 0.1)] public static float SwallowAt = 6f;
     [Tune("Động tác ăn (giây)", "Xong bữa lúc", 1.7, 15, 0.1)] public static float BiteTime = 10f;
-    [Tune("Động tác ăn (giây)", "Hàm nhích mấy lần", 1, 15, 1)] public static int JawSteps = 8;
+    [Tune("Động tác ăn (giây)", "Hàm nhích mấy lần", 1, 15, 1)] public static int JawSteps = 12;
 
     // Chóng mặt
     [Tune("Chóng mặt", "Choáng mấy giây (0 là tắt)", 0, 5, 0.1)] public static float DizzySeconds = 1f; // tính từ lúc đáp xuống
@@ -39,19 +39,19 @@ static class Config
 
     // Thè lưỡi
     [Tune("Thè lưỡi", "Trung bình mấy giây thè một lần", 1, 60, 0.1)] public static float LickEvery = 7.5f;
-    [Tune("Thè lưỡi", "Mỗi lần thè khoảng mấy giây", 0.3, 4, 0.05)] public static float LickTime = 0.8f;
+    [Tune("Thè lưỡi", "Mỗi lần thè khoảng mấy giây", 0.3, 4, 0.05)] public static float LickTime = 2.05f;
 
     // Âm thanh
-    [Tune("Âm thanh", "Tiếng xì khi thè lưỡi to cỡ nào (0 là tắt)", 0, 1, 0.01)] public static float HissVolume = 0.05f;
+    [Tune("Âm thanh", "Tiếng xì khi thè lưỡi to cỡ nào (0 là tắt)", 0, 1, 0.01)] public static float HissVolume = 0.01f;
     [Tune("Âm thanh", "Kiểu xì: 0 êm, 1 gắt, 2 trầm", 0, 2, 1)] public static int HissKind = 1;
-    [Tune("Âm thanh", "Tiếng va đập to cỡ nào (0 là tắt)", 0, 1, 0.01)] public static float ThudVolume = 0.35f; // cú mạnh nhất
+    [Tune("Âm thanh", "Tiếng va đập to cỡ nào (0 là tắt)", 0, 1, 0.01)] public static float ThudVolume = 0.5f; // cú mạnh nhất
 
     /// <summary>Địa chỉ máy chủ xếp hạng (thư mục server). Để trống thì trò chơi không có phần xếp hạng.</summary>
     public static string RankServer = "https://ran.nvphuong.io.vn";
 
     // Chuyển động
     [Tune("Chuyển động", "Tốc độ bò", 20, 400, 5)] public static float CrawlSpeed = 80f; // pixel mỗi giây với con cỡ 1
-    [Tune("Chuyển động", "Trọng lực", 400, 6000, 100)] public static float Gravity = 2500f;
+    [Tune("Chuyển động", "Trọng lực", 400, 6000, 100)] public static float Gravity = 5000f;
 }
 
 /// <summary>Tên và khoảng kéo của một số trong bảng chỉnh. Bản phát hành bỏ hẳn các nhãn này lúc biên dịch.</summary>

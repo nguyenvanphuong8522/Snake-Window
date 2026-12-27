@@ -12,10 +12,12 @@ sealed unsafe class SnakePainter : IDisposable
     const int Sub = 2;   // số điểm nội suy giữa hai đốt
     const int Front = 10; // số điểm thêm vào phía trước đốt đầu để tạo mõm
     const int Points = Front + (Snake.Count - 1) * Sub + 1;
+    const int NearTurn = 5 * Sub; // như SameTurn, khi nửa trước nằm về phía đuôi so với nửa sau
     const int SameTurn = 3 * Sub; // giữa nửa trước và nửa sau của vòng khoanh, xa hơn chừng này thì coi là thân đè lên thân
 
     /// <summary>Điểm ảnh đang tô: khoảng cách tới mép thân, bán kính, vị trí dọc (tính theo đốt) và ngang thân.</summary>
-    struct Cell { public float Edge, Radius, Along, Across, Weight; public int Index, First; public bool Behind; }
+    struct Cell { public float Edge, Radius, Along, Across, Weight; public int Index, First; public bool Behind, Held, Face, Ahead; public uint Shown; }
+    // Held: đã tô rồi (ra màu Shown), giữ lại chỉ để nửa trước ghi tiếp lên. Face: mắt mũi đã vẽ lên đó. Ahead: phần giữ lại nằm ở phía đầu so với nửa trước.
 
     static readonly Vector4 Edge = Rgb(34, 42, 20), Belly = Rgb(232, 222, 172); // dùng chung cho hai skin
     // Mỗi cặp là màu lúc mới nở và lúc trưởng thành: con non tươi và nhạt, con lớn trầm và tương phản.
@@ -187,12 +189,11 @@ sealed unsafe class SnakePainter : IDisposable
         if (eating)
         {
             // Chỗ thân vòng từ trước ra sau thì hai nửa nối liền nhau; chỉ phần đè lên con mồi mới có đầu bo tròn.
-            _prey = new RectangleF(food.X - snake.FoodSize.X / 2, food.Y - snake.FoodSize.Y / 2, snake.FoodSize.X, snake.FoodSize.Y);
             for (int i = Front; i < Points - 1; i++)
             {
                 if (Behind(i) == Behind(i - 1)) continue;
                 if (Math.Abs((float)(i - Front) / Sub - _fold) > 2.4f) // thân gập lại thì vẫn phải bo tròn
-                    _joints.Add((i, Vector2.Normalize(_p[i + 1] - _p[i - 1] + new Vector2(1e-5f, 0)) * (Behind(i) ? 1 : -1)));
+                    _joints.Add(i);
             }
         }
         for (int i = Points - 2; i >= (hidden ? 0 : Front); i--) if (Behind(i)) Stamp(canvas, w, h, i, true);
@@ -200,11 +201,17 @@ sealed unsafe class SnakePainter : IDisposable
         {
             // Con mồi nằm giữa: nửa sau của vòng và lòng miệng ở dưới nó, nửa trước, sọ và hàm dưới đè lên nó.
             Resolve(canvas, w, h);
-            Array.Clear(_cells, 0, w * h);
-            if (hidden) PaintFace(canvas.Graphics, snake);
+            Hold(canvas, w, h);
+            if (hidden)
+            {
+                PaintFace(canvas.Graphics, snake);
+                canvas.Graphics.Flush(FlushIntention.Sync);
+                Release(canvas, w, h, true);
+            }
             if (_jaw > 0) MouthInside(canvas.Graphics);
             PaintFood(canvas.Graphics, snake, food);
             canvas.Graphics.Flush(FlushIntention.Sync);
+            Release(canvas, w, h, false);
         }
         for (int i = Points - 2; i >= (_front ? Front : 0); i--) if (!Behind(i)) Stamp(canvas, w, h, i, false);
         Resolve(canvas, w, h);
@@ -420,7 +427,8 @@ sealed unsafe class SnakePainter : IDisposable
         // Chỗ đã có thân thì để thân, chỉ phủ lên viền của nó cho liền da.
         var before = g.Save();
         using var body = new GraphicsPath(FillMode.Winding);
-        for (int i = Front; i < Front + 5 * Sub; i++)
+        int near = NeckEnd();
+        for (int i = Front; i < near; i++)
         {
             float r = _radius[i] - 1.2f * _edge, next = _radius[i + 1] - 1.2f * _edge;
             if (r > 0) body.AddEllipse(_p[i].X - r, _p[i].Y - r, 2 * r, 2 * r);
@@ -446,8 +454,8 @@ sealed unsafe class SnakePainter : IDisposable
             fill.WrapMode = WrapMode.TileFlipXY;
             fill.Blend = new Blend { Positions = [0, 0.3f, 0.5f, 1], Factors = [0, 0.25f, 1, 1] };
             g.FillPath(fill, jaw);
-            float near = 1 - Ease(Clamp01((_jaw - 1.2f) / 0.5f));
-            if (near > 0) BlendThroat(g, body, dark, Solid(Belly * 0.97f), near);
+            float blend = 1 - Ease(Clamp01((_jaw - 1.2f) / 0.5f));
+            if (blend > 0) BlendThroat(g, body, dark, Solid(Belly * 0.97f), blend);
         }
         _pen.Color = Ink;
         _pen.Width = _edge * 1.15f;
@@ -481,7 +489,7 @@ sealed unsafe class SnakePainter : IDisposable
     {
         float inset = 0.55f * _edge, far = least;
         Vector2 nape = _hinge + way * least;
-        for (int i = Front; i < Front + 5 * Sub; i++)
+        for (int i = Front, end = NeckEnd(); i < end; i++)
         {
             Vector2 to = _p[i] - _hinge;
             float r = _radius[i] - inset, along = Vector2.Dot(to, way), off = r * r - (to.LengthSquared() - along * along);
@@ -496,6 +504,14 @@ sealed unsafe class SnakePainter : IDisposable
             if (Vector2.Dot(nape - throat, _facing) < -0.5f * _headRadius) break;
         }
         return (throat, nape);
+    }
+
+    /// <summary>Hết khúc cổ còn chạy theo hướng đầu. Cổ vòng ngược lại thì khúc sau đó ở bên kia khe hở, da họng không được bắc sang.</summary>
+    int NeckEnd()
+    {
+        int i = Front + Sub;
+        while (i < Front + 5 * Sub && Vector2.Dot(_p[i] - _p[i + 1], _facing) > 0.2f * _spacing / Sub) i++;
+        return i;
     }
 
     const float Overlap = 1.5f; // hàm dưới phủ lấn vào thân chừng này điểm ảnh, đường nối khỏi hở
@@ -568,9 +584,42 @@ sealed unsafe class SnakePainter : IDisposable
             for (int x = 0; x < w; x++)
             {
                 ref var c = ref _cells[y * w + x];
-                if (c.Index != 0) Blend(ref row[x], c);
+                if (c.Index != 0 && !c.Held) Blend(ref row[x], c);
             }
         }
+    }
+
+    /// <summary>
+    /// Nửa sau của vòng cuốn tô xong rồi: chỉ giữ lại phần da ở sát chỗ nối để nửa trước ghi tiếp lên như một thân liền.
+    /// </summary>
+    void Hold(Canvas canvas, int w, int h)
+    {
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                ref var c = ref _cells[y * w + x];
+                if (c.Index == 0) continue;
+                c.Held = c.Face = false;
+                foreach (int at in _joints) c.Held |= Math.Max(c.Index - 1 - at, (at - 1 - c.First) * SameTurn / NearTurn) <= SameTurn;
+                if (c.Held) c.Shown = canvas.Pixels[y * canvas.Stride + x]; else c.Index = 0;
+            }
+    }
+
+    /// <summary>
+    /// Chỗ nào con mồi hay cái miệng vừa che lên thì nửa trước nằm trên con mồi: mép của nó là mép riêng,
+    /// da nửa sau chỉ còn góp vân để hoa văn không bị cắt theo cạnh con mồi.
+    /// </summary>
+    void Release(Canvas canvas, int w, int h, bool face)
+    {
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                ref var c = ref _cells[y * w + x];
+                uint now = canvas.Pixels[y * canvas.Stride + x];
+                if (c.Index == 0 || c.Shown == now) continue;
+                (c.Shown, c.Face) = (now, face);
+                if (!face) c.Edge = 9;
+            }
     }
 
     /// <summary>Suy ra cả bộ màu từ một màu: sườn nhạt hơn lưng, hoa văn sẫm hơn, viền hoa văn sáng; lớn lên thì tương phản hơn.</summary>
@@ -680,23 +729,13 @@ sealed unsafe class SnakePainter : IDisposable
     bool Covers(int i, bool behind, in Cell c)
     {
         int left = c.Index - 1 - i; // bao nhiêu khúc vừa rồi không chạm tới điểm này
-        if (c.Behind != behind) return left > SameTurn;
+        if (c.Behind != behind) return left > SameTurn || c.Held && (left < -NearTurn || left > 2 && _turned[c.Index - 1]);
         // Chỗ phình to trùm qua nhiều đốt mảnh hơn trên một đoạn thẳng thì vẫn là một mặt da.
         // Liền nhau mà quay ngoắt lại ngay thì là chỗ gập đôi, nửa sau nằm đè lên nửa trước.
         return left > 2 ? !_straight[c.Index - 1] : _turned[c.Index - 1];
     }
 
-    /// <summary>Điểm này cách mép của một khúc thân bao xa, âm là ở trong.</summary>
-    float EdgeOf(int i, float x, float y)
-    {
-        var at = new Vector2(x, y) - _p[i];
-        var d = _p[i + 1] - _p[i];
-        float t = Clamp01(Vector2.Dot(at, d) / Math.Max(d.LengthSquared(), 1e-4f));
-        return (at - d * t).Length() - _radius[i] - (_radius[i + 1] - _radius[i]) * t;
-    }
-
-    readonly List<(int At, Vector2 Out)> _joints = []; // chỗ nửa trước nối vào nửa sau của vòng khoanh, và hướng đi ra phía sau
-    RectangleF _prey; // chỗ con mồi đang chiếm
+    readonly List<int> _joints = []; // chỗ nửa trước nối vào nửa sau của vòng khoanh
     float _fold;      // đốt đang ở chỗ thân gập lại để vòng ra sau con mồi
 
     /// <summary>Ghi một khúc (từ điểm i tới i+1). Đi từ đuôi lên đầu nên khúc gần đầu nằm trên.</summary>
@@ -712,18 +751,9 @@ sealed unsafe class SnakePainter : IDisposable
         bool mouth = _jaw > 0 && i < Front + 3 * Sub;
         // Mang thon lại nhanh thì chỗ gần mép nhất lệch về phía to hơn; không tính vào thì mép gợn thành từng múi.
         float slope = _hood > 0 && i < Front + 8 * Sub ? Math.Clamp((rb - ra) * side, -0.8f, 0.8f) : 0, lean = slope / MathF.Sqrt(1 - slope * slope) * side;
-        Vector2 joint = default, beyond = default;
-        float reach = 0;
-        int next = 0, turn = 0, close = 12; // khúc nối tiếp ở nửa bên kia, chiều đi tới nó, và chỗ nối cách đây mấy khúc
-        foreach (var (at, back) in _joints)
-        {
-            int gap = Math.Abs(at - i);
-            var over = behind ? -back : back;
-            if (gap >= close || gap > 6 && Vector2.Dot(_p[i] - _p[at], over) > 0) continue; // cổ ngẩng lên vắt ngang qua chỗ nối thì không bị nó cắt
-            (joint, beyond, reach, next, turn, close) = (_p[at], over, 1.3f * _radius[at], i < at ? at : at - 1, i < at ? 1 : -1, gap);
-        }
-        // Ở chỗ nối, và ở mẩu thân vừa quành lại trước khi khuất đi, thì các khúc liền nhau luôn là một mặt da.
-        int same = reach > 0 ? 6 : !behind && Math.Abs((float)(i - Front) / Sub - _fold) < 1.5f ? 2 : 0;
+        // Ở gần chỗ nối, và ở mẩu thân vừa quành lại trước khi khuất đi, thì các khúc liền nhau luôn là một mặt da.
+        int same = !behind && Math.Abs((float)(i - Front) / Sub - _fold) < 1.5f ? 2 : 0;
+        foreach (int at in _joints) if (Math.Abs(at - i) < 12) same = SameTurn;
         Compare(i);
         for (int y = y0; y <= y1; y++)
             for (int x = x0; x <= x1; x++)
@@ -737,18 +767,6 @@ sealed unsafe class SnakePainter : IDisposable
                 float radius = ra + (rb - ra) * t;
                 float away = MathF.Sqrt(ex * ex + ey * ey), edge = away - radius;
                 ref var c = ref _cells[y * w + x];
-                if (reach > 0 && new Vector2(x + 0.5f, y + 0.5f) - joint is var off && Vector2.Dot(off, beyond) > 0 && off.LengthSquared() < reach * reach && !_prey.Contains(x + 0.5f, y + 0.5f))
-                {
-                    if (behind) { if (edge < 0) edge = Math.Min(edge, -_edge - 1); } // nửa sau thì lấn sang nhưng không có viền
-                    else
-                    {
-                        if (edge < 0 && c.Index - 1 - i > 8) c.Index = 0; // khúc thân nằm phía dưới không được lòi ra ở chỗ nối
-                        continue;
-                    }
-                }
-                // Vòng quành gắt thì mép của nửa này nằm trong lòng nửa kia: chỗ đó là da liền, không có viền.
-                if (reach > 0 && edge < 0.5f && edge > -_edge - 1 && !_prey.Contains(x + 0.5f, y + 0.5f))
-                    for (int k = 0, j = next; k < 5 && j >= 0 && j < Points - 1; k++, j += turn) edge = Math.Min(edge, EdgeOf(j, x + 0.5f, y + 0.5f));
                 if (edge >= 0.5f)
                 {
                     ref uint under = ref canvas.Pixels[y * canvas.Stride + x];
@@ -756,16 +774,18 @@ sealed unsafe class SnakePainter : IDisposable
                     continue;
                 }
 
-                if (c.Index != 0 && (same == 0 || c.Index - 1 - i > same) && Covers(i, behind, c))
+                if (c.Index != 0 && (c.Held || same == 0 || c.Index - 1 - i > same) && Covers(i, behind, c))
                 {
-                    Blend(ref canvas.Pixels[y * canvas.Stride + x], c);
+                    if (!c.Held) Blend(ref canvas.Pixels[y * canvas.Stride + x], c);
                     c.Index = 0;
                 }
+                if (c.Index != 0 && c.Held && c.Face) continue;
                 // Mọi khúc liền nhau phủ lên điểm này đều góp phần, khúc nào có trục gần hơn thì góp nhiều hơn;
                 // chỉ lấy một khúc gần nhất thì chỗ thân phình hay uốn gắt sẽ bị xẻ thành từng mảng.
                 float near = Math.Max(0.03f, 1.03f - away / radius), weight = near * near;
                 weight *= weight;
-                if (c.Index != 0 && _turned[c.First]) c.Weight *= 0.55f; // chỗ uốn gắt: khúc gần đầu hơn lấn dần khúc phía đuôi, để vân hai bên không trộn vào nhau
+                if (c.Index != 0 && c.Held) c.Ahead = c.Index - 1 < i;
+                if (c.Index != 0 && !c.Ahead && _turned[c.First]) c.Weight *= 0.55f; // chỗ uốn gắt: khúc gần đầu hơn lấn dần khúc phía đuôi, để vân hai bên không trộn vào nhau
                 bool fresh = c.Index == 0;
                 float share = fresh ? 1 : weight / (c.Weight + weight);
                 c.Along += (_along[i] + (_along[i + 1] - _along[i]) * t - c.Along) * share;
@@ -773,9 +793,10 @@ sealed unsafe class SnakePainter : IDisposable
                 c.Radius += (radius - c.Radius) * share;
                 c.Weight = fresh ? weight : c.Weight + weight;
                 c.Edge = fresh ? edge : Math.Min(c.Edge, edge);
-                if (fresh) c.First = i;
+                if (fresh) (c.First, c.Ahead) = (i, false);
                 c.Index = i + 1;
                 c.Behind = behind;
+                c.Held = false;
             }
     }
 

@@ -12,7 +12,7 @@ public sealed partial class Snake
     Vector2 _food;        // tâm vòng cuốn
     Vector2 _foodFrom;    // chỗ con mồi được thả
     Vector2 _served0;     // tâm vòng cuốn lúc vạch đường, để cả đường đi theo khi cửa sổ bị kéo
-    float _eatTime, _biteTime, _foodWidth, _wide, _under, _foodFall, _gape;
+    float _eatTime, _biteTime, _foodWidth, _wide, _under, _foodFall, _gape, _slack;
     long _plate;          // đang nằm trên khối nào
     Box _plateBox;
     bool _served, _swallowed;
@@ -141,11 +141,11 @@ public sealed partial class Snake
     /// <summary>Xếp vòng cuốn quanh con mồi ở gốc toạ độ. bend đưa cái cổ từ dáng ngẩng sang dáng cúi, khớp hàm ở độ cao hinge.</summary>
     void ArrangeMeal(float bend, float grip, float hinge)
     {
-        float round = _foodWidth / 2 + 0.6f * _radius, deep = Math.Max(1.05f * _radius, 0.22f * round);
-        float turns = (Count - _neck.Length) * _spacing / ((round - deep) * 1.5f + deep) / MathF.Tau;
-        float pitch = Math.Min(1.6f * _radius, 1.2f * _foodWidth / turns), middle = pitch * turns / 2, low = 0;
-        ArrangeLoops(Upright, round, deep, pitch, 0);
-        for (int i = _neck.Length; i < Count; i++) low = Math.Max(low, _coil[i].Y - middle + _radius);
+        var (round, deep, turns) = Girth(_slack);
+        float pitch = Math.Min(1.6f * _radius, 1.2f * _foodWidth / turns), low = 0;
+        ArrangeLoops(Upright, round, deep, pitch, UprightFrom, 5);
+        float middle = (_coil[_neck.Length].Y - MathF.Cos(UprightFrom) * deep + _coil[^1].Y) / 2;
+        for (int i = _neck.Length; i < Count; i++) low = Math.Max(low, _coil[i].Y - middle + RadiusAt(i) - SwellAt(i));
         middle -= Math.Max(0, _foodWidth / 2 - low); // vòng dưới cùng nằm ngang đáy con mồi
         for (int i = _neck.Length; i < Count; i++) _coil[i] = new Vector2(_coil[i].X * grip, _coil[i].Y - middle); // siết thì các vòng thắt lại
 
@@ -162,6 +162,33 @@ public sealed partial class Snake
         for (int i = _neck.Length - 1; i >= 0; i--) _coil[i] = _coil[i + 1] + Heading(_neck[_neck.Length - 1 - i]) * _spacing;
     }
 
+    /// <summary>Nửa bề ngang, nửa bề dày và số vòng của cuộn khi trục thân cách mép con mồi slack lần bán kính thân.</summary>
+    (float Round, float Deep, float Turns) Girth(float slack)
+    {
+        float round = _foodWidth / 2 + slack * _radius, deep = Math.Max(1.05f * _radius, 0.22f * round);
+        return (round, deep, (Count - _neck.Length) * _spacing / ((round - deep) * 1.5f + deep) / MathF.Tau);
+    }
+
+    /// <summary>
+    /// Nới hay thắt cuộn một chút để chót đuôi, cũng là chỗ thân trườn vào cuộn, nằm ở hai bên con mồi.
+    /// Rơi vào giữa mặt trước hay giữa lưng nó thì cái đầu phải chui ra sau ngay trên mặt con mồi.
+    /// </summary>
+    void FitCoil()
+    {
+        const float Snug = 0.6f;
+        float width = _foodWidth;
+        for (int k = 0; k <= 48; k++) // thử từ chỗ vừa vặn nhất ra xa dần
+        {
+            float off = (k + 1) / 2 * 0.02f * (k % 2 == 0 ? -1 : 1);
+            _foodWidth = width * (1 + 0.15f * off);
+            _slack = Snug + off;
+            float end = (UprightFrom / MathF.Tau - Girth(_slack).Turns * (Count - 1 - _neck.Length) / (Count - _neck.Length)) * 360;
+            end -= 360 * MathF.Floor(end / 360);
+            if (end is > 42 and < 88 or > 238 and < 284) return;
+        }
+        (_foodWidth, _slack) = (width, Snug);
+    }
+
     static Vector2 Stretched(Vector2 d, float length) => d * (length / Math.Max(d.Length(), 1e-3f));
 
     static Vector2 Heading(float degrees) => new(MathF.Cos(degrees * MathF.PI / 180), -MathF.Sin(degrees * MathF.PI / 180));
@@ -169,12 +196,12 @@ public sealed partial class Snake
     /// <summary>Cổ vồng qua phía trên rồi chúc xuống theo hướng face, đốt đầu tới đúng chỗ head. Ghi vào _neck hướng của từng khúc.</summary>
     void BendDown(float bend, Vector2 head, float face)
     {
-        const int Root = 2, Nod = 2, Samples = 48; // hai khúc sát vòng cuốn thì cong đều lên trên, hai khúc sát đầu thì theo hướng đầu
+        const int Root = 3, Nod = 2, Samples = 48; // ba khúc sát vòng cuốn thì cong đều lên trên, hai khúc sát đầu thì theo hướng đầu
         Span<float> bent = stackalloc float[_neck.Length];
-        (bent[0], bent[1]) = (84, 58); // ngả ra ngoài, chừa chỗ cho đầu cúi xuống phía trong
-        Vector2 a = _coil[_neck.Length] + (Heading(bent[0]) + Heading(bent[1])) * _spacing;
+        (bent[0], bent[1], bent[2]) = (-4, 8, 40); // ngả ra ngoài, chừa chỗ cho đầu cúi xuống phía trong
+        Vector2 a = _coil[_neck.Length] + (Heading(bent[0]) + Heading(bent[1]) + Heading(bent[2])) * _spacing;
         // Cổ đi từ trên xuống gần như thẳng đứng, tới gáy đầu mới ngửa ra; đi xiên theo hướng đầu thì cổ tự bắt chéo.
-        Vector2 leave = Heading(52), arrive = Heading(face + (276 - face) * 0.85f);
+        Vector2 leave = Heading(72), arrive = Heading(face + (276 - face) * 0.85f);
         head -= Heading(face) * (Nod * _spacing);
         float length = (_neck.Length - Root - Nod) * _spacing, lo = 0, hi = length * 2;
 
@@ -212,7 +239,7 @@ public sealed partial class Snake
             for (int k = 1; k <= links; k++) joint[k] = joint[k - 1] + Stretched(joint[k] - joint[k - 1], _spacing);
             joint[links] = Vector2.Lerp(joint[links], head, pass < 11 ? 1 : 0);
         }
-        float before = 52;
+        float before = 72;
         for (int k = 0; k < links; k++)
         {
             var d = joint[k + 1] - joint[k];
@@ -228,6 +255,7 @@ public sealed partial class Snake
     {
         _served = true;
         _foodWidth = Math.Clamp(4f * _radius, 24 * _scale, 72 * _scale) * _portion; // siết xong thì vừa với cái miệng
+        FitCoil();
         ArrangeMeal(0, 1, 0);
         float top = 0;
         _wide = 0;
