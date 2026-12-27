@@ -54,7 +54,8 @@ sealed partial class Keeper : ApplicationContext
         var open = _menu.Items.Add("Mở " + MainWindow.AppName, null, (_, _) => ShowPanel());
         open.Font = new Font(open.Font, FontStyle.Bold);
 #if TUNE
-        _menu.Items.Add("Bảng chỉnh số", null, (_, _) => ShowTuner());
+        _menu.Items.Add("Bảng chỉnh số của app", null, (_, _) => ShowTuner(false));
+        _menu.Items.Add("Bảng chỉnh số của máy chủ", null, (_, _) => ShowTuner(true));
 #endif
         _menu.Items.Add("Thoát", null, (_, _) => Quit());
 
@@ -69,7 +70,8 @@ sealed partial class Keeper : ApplicationContext
         _pacer.Start();
         ShowPanel();
 #if TUNE
-        ShowTuner();
+        ShowTuner(true);
+        ShowTuner(false);
 #endif
     }
 
@@ -510,8 +512,7 @@ sealed partial class Keeper : ApplicationContext
         if (!_running) return;
         _running = false;
 #if TUNE
-        _tuner?.AskToKeep();
-        _tuner?.Dispose();
+        CloseTuners();
 #endif
         _wake.Set();
         _colors?.Close();

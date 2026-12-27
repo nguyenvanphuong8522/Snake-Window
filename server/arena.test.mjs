@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Field, Room, RULES, adopt } from './arena.js';
-import { Arena } from './worker.js';
+import worker, { Arena } from './worker.js';
 import { openDb, serve } from './local.mjs';
 
 const beats = seconds => Math.round(seconds * RULES.rate);
@@ -377,14 +377,27 @@ test('đổi luật giữa ván: mọi người biết ngay, rắn và điểm v
 
 test('sân trên mạng tự đọc số tác giả gửi, nhớ cho lần sau, và không đọc được thì vẫn chạy', t => keeping(async () => {
   const kept = new Map(), jobs = [], ctx = { storage: { get: async k => kept.get(k), put: async (k, v) => kept.set(k, v) }, waitUntil: p => jobs.push(p), blockConcurrencyWhile: f => jobs.push(f()) };
-  let asked = 0, answer = async () => new Response(JSON.stringify({ version: '1.25.0', numbers: { ArenaDash: 2.9, LickEvery: 5 } }));
-  t.mock.method(globalThis, 'fetch', async url => { asked++; assert.match(String(url), /^https:\/\/raw\.githubusercontent\.com\/.*\/config\/config\.json$/); return answer(); });
+  let asked = 0, commit = 'a'.repeat(40), answer = async () => new Response(JSON.stringify({ version: '1.25.0', numbers: { ArenaDash: 2.9, LickEvery: 5 } }));
+  t.mock.method(globalThis, 'fetch', async url => {
+    if (String(url).startsWith('https://github.com/')) return new Response(`003d${'f'.repeat(40)} refs/heads/config-khac\n003d${commit} refs/heads/config\n003d${'e'.repeat(40)} refs/heads/main\n`);
+    asked++;
+    assert.match(String(url), new RegExp(`^https://raw\\.githubusercontent\\.com/.*/${commit}/config\\.json$`));
+    return answer();
+  });
   const one = new Arena(ctx, {}); await Promise.all(jobs);
   await one.pull(); await one.pull();
   assert.deepEqual([asked, RULES.dash, kept.get('numbers').ArenaDash], [1, 2.9, 2.9]);
   RULES.dash = 1; jobs.length = 0; new Arena(ctx, {}); await Promise.all(jobs);
   assert.equal(RULES.dash, 2.9);
   t.mock.method(console, 'error', () => {});
-  for (answer of [async () => new Response('', { status: 404 }), async () => new Response('hỏng'), async () => { throw new Error('mạng'); }, async () => new Response('null')]) { one.pulled = 0; await one.pull(); }
+  for (answer of [async () => new Response('', { status: 404 }), async () => new Response('hỏng'), async () => { throw new Error('mạng'); }, async () => new Response('null')]) { one.pulled = 0; commit = 'b'.repeat(40); await one.pull(); }
   assert.equal(RULES.dash, 2.9);
+  // Bảng chỉnh gọi thì đọc ngay, và nói lại sân đang dùng số nào.
+  answer = async () => new Response(JSON.stringify({ numbers: { ArenaDash: 3.2, ArenaTurnGrow: 9 } }));
+  const call = async () => (await (await worker.fetch(new Request('https://x/arena/pull', { method: 'POST' }), { ARENA: { idFromName: () => 0, get: () => ({ fetch: url => one.fetch(new Request(url)) }) } })).json()).numbers;
+  one.pulled = 0; const now = await call();
+  assert.deepEqual([now.ArenaDash, now.ArenaTurnGrow, now.ArenaTurn, Object.keys(now).length], [3.2, 9, RULES.turn[0], 14]);
+  asked = 0; commit = 'c'.repeat(40); await call(); assert.equal(asked, 0); // gọi dồn thì không hỏi lại
+  one.pulled = 0; commit = 'b'.repeat(40); await call(); assert.equal(asked, 0); // commit cũ thì khỏi đọc
+  assert.equal((await worker.fetch(new Request('https://x/arena/pull'), {})).status, 404);
 }));

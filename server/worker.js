@@ -23,7 +23,7 @@
 // Máy chủ không tin số người chơi gửi lên. Tuổi rắn không thể tăng nhanh hơn thời gian thật, nên số giờ được công nhận
 // không bao giờ quá START_HOURS cộng thời gian đã trôi qua kể từ lúc tham gia, tính bằng đồng hồ của máy chủ.
 
-import { Room, RULES, maturity, raised } from './arena.js';
+import { Room, RULES, current, maturity, raised } from './arena.js';
 
 const START_HOURS = 24;      // rắn nuôi từ trước khi tham gia được tính ngay tối đa chừng này, phần dư được cộng dần
 const MEALS_PER_HOUR = 150;  // ăn liên tục, mỗi lượt 3 icon, cũng không nhanh hơn được
@@ -41,13 +41,14 @@ export default {
     try {
       const { pathname } = new URL(request.url), way = `${request.method} ${pathname}`;
       const account = request.method === 'POST' && pathname.startsWith('/account/') && Object.hasOwn(accounts, pathname.slice(9)) && accounts[pathname.slice(9)];
-      if (!account && !['GET /arena', 'GET /arena/count', 'GET /top', 'POST /score', 'POST /leave'].includes(way)) return reply({ error: 'not_found' }, 404);
+      if (!account && !['GET /arena', 'GET /arena/count', 'POST /arena/pull', 'GET /top', 'POST /score', 'POST /leave'].includes(way)) return reply({ error: 'not_found' }, 404);
       if (env.LIMIT) { // địa chỉ mạng chỉ dùng để đếm lượt gọi, không lưu lại
         const { success } = await env.LIMIT.limit({ key: request.headers.get('cf-connecting-ip') ?? '' });
         if (!success) return reply({ error: 'too_many' }, 429);
       }
       if (way === 'GET /top') return reply({ top: await top(env.DB) });
       if (way === 'GET /arena/count') return reply({ playing: await arenaCount(env) });
+      if (way === 'POST /arena/pull') return env.ARENA ? await arena(env).fetch('https://san/pull') : reply({ error: 'not_found' }, 404);
       if (way === 'GET /arena') {
         if (!env.ARENA || request.headers.get('upgrade')?.toLowerCase() !== 'websocket') return reply({ error: 'not_found' }, 404);
         return await arena(env).fetch(request);
@@ -94,8 +95,10 @@ export async function findPlayer(db, key) {
 export const keepArena = (db, id, { arena, fed, day }) => db.prepare('UPDATE players SET arena = ?, fed = ?, day = ? WHERE id = ?').bind(arena, fed, day, id).run();
 
 /** Đấu trường: một chương trình duy nhất giữ cả sân trong bộ nhớ, chỉ chạy khi có người chơi. */
-// Số trong bảng chỉnh mà tác giả bấm "Gửi cho người chơi"; app cũng đọc đúng file này, xem Numbers.cs.
-const NUMBERS = 'https://raw.githubusercontent.com/nguyenvanphuong8522/Snake-Window/config/config.json', ASK_EVERY = 300_000;
+// Số tác giả đưa lên bằng bảng chỉnh nằm ở nhánh config; app cũng đọc file này, xem Numbers.cs. Địa chỉ theo tên nhánh trả về số cũ
+// tới năm phút, nên hỏi nhánh đang ở commit nào trước rồi đọc theo commit.
+const HEADS = 'https://github.com/nguyenvanphuong8522/Snake-Window.git/info/refs?service=git-upload-pack',
+  NUMBERS = 'https://raw.githubusercontent.com/nguyenvanphuong8522/Snake-Window/', ASK_EVERY = 300_000;
 
 export class Arena {
   constructor(ctx, env) {
@@ -113,6 +116,10 @@ export class Arena {
 
   async fetch(request) {
     this.count(1);
+    if (new URL(request.url).pathname === '/pull') {
+      await this.pull(true);
+      return reply({ numbers: current() });
+    }
     if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket') return reply({ playing: this.room.playing });
     const { 0: client, 1: server } = new WebSocketPair();
     server.accept();
@@ -134,16 +141,22 @@ export class Arena {
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  /** Có người trong sân thì năm phút lại xem tác giả có gửi số mới không. Không đọc được thì cứ dùng số đang có. */
-  async pull() {
+  /**
+   * Có người trong sân thì năm phút lại xem tác giả có đưa số mới lên không; bảng chỉnh gọi thì xem ngay. Ai gọi cũng được, vì số chỉ
+   * lấy từ kho mã của tác giả. Không đọc được thì cứ dùng số đang có.
+   */
+  async pull(called = false) {
     const now = Date.now();
-    if (now - this.pulled < ASK_EVERY) return;
+    if (now - this.pulled < (called ? 3000 : ASK_EVERY)) return;
     this.pulled = now;
     try {
-      const answer = await fetch(NUMBERS);
+      const heads = await fetch(HEADS, { cache: 'no-store' }), commit = heads.ok && /([0-9a-f]{40}) refs\/heads\/config\n/.exec(await heads.text())?.[1];
+      if (!commit || commit === this.commit) return;
+      const answer = await fetch(`${NUMBERS}${commit}/config.json`);
       if (!answer.ok) return;
       const text = await answer.text(), numbers = text.length < 50_000 ? JSON.parse(text).numbers : null;
       if (this.room.retune(numbers)) await this.ctx.storage.put('numbers', numbers);
+      this.commit = commit;
     } catch (e) { console.error('numbers', e); }
   }
 

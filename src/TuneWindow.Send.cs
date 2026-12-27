@@ -1,5 +1,6 @@
 #if TUNE // chỉ có khi chạy "dotnet run -c Tune", như TuneWindow.cs
 using System.Diagnostics;
+using System.Net.Http;
 using System.Text;
 using System.Text.Json;
 
@@ -26,6 +27,20 @@ static class Post
         string[] after = last == null ? [] : ["-p", last.Commit];
         string commit = Git(root, null, ["commit-tree", tree, .. after, "-m", "Số trong Config gửi cho người chơi, bản " + sheet.Version]);
         Git(root, null, "push", "--quiet", "origin", $"{commit}:refs/heads/{Numbers.Branch}"); // không ép: có ai gửi chen vào thì báo lỗi
+    }
+
+    /// <summary>Gọi sân thật đọc số ngay, thay vì đợi tới lượt. Trả về các số sân đang dùng; null là không hỏi được.</summary>
+    public static async Task<Dictionary<string, double>?> Call()
+    {
+        try
+        {
+            using var web = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+            using var answer = await web.PostAsync(new Uri(new Uri(Config.RankServer), "/arena/pull"), null);
+            if (!answer.IsSuccessStatusCode) return null;
+            using var json = JsonDocument.Parse(await answer.Content.ReadAsStringAsync());
+            return json.RootElement.TryGetProperty("numbers", out var numbers) ? numbers.Deserialize<Dictionary<string, double>>() : null;
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException) { return null; }
     }
 
     static string Git(string root, string? input, params string[] words)
@@ -56,20 +71,35 @@ sealed partial class TuneWindow
     {
         string root = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(Source)!, ".."));
         _send.Enabled = false;
-        Say("Đang xem người chơi đang dùng số nào…");
+        Say(_server ? "Đang xem lần trước đưa lên số nào…" : "Đang xem người chơi đang dùng số nào…");
         try
         {
             var last = await Task.Run(() => Post.Look(root));
-            var now = Numbers.Current;
+            string version = Numbers.Mine.ToString(3);
+            var mine = Numbers.Current(_server);
             var old = last?.Sheet?.Numbers ?? [];
-            var changed = now.Numbers.Where(n => !old.TryGetValue(n.Key, out double was) || Math.Abs(was - n.Value) > 1e-4).ToList();
+            // Số của bảng kia thì giữ nguyên như lần gửi trước. Riêng số của app gửi từ hồi bản cũ thì bỏ, không thì chúng đè lên số mới hơn đi kèm bản này.
+            var rest = old.Where(n => Numbers.OnServer(n.Key) != _server && (!_server || last!.Sheet!.Version == version));
+            var now = new Numbers.Sheet(version, mine.Concat(rest).ToDictionary());
+            var changed = mine.Where(n => !old.TryGetValue(n.Key, out double was) || Math.Abs(was - n.Value) > 1e-4).ToList();
             bool stay = _rows.Any(r => r.Changed && Numbers.Fixed.Contains(r.Field.Name));
+            if (_server)
+            {
+                if (_rows.Any(r => r.Changed) && !Write()) return;
+                if (changed.Count > 0)
+                {
+                    Say("Đang đưa lên…");
+                    await Task.Run(() => Post.Send(root, now, last));
+                }
+                await Confirm(mine, changed.Count);
+                return;
+            }
             if (last != null && changed.Count == 0 && last.Sheet?.Version == now.Version)
             {
                 Say(stay ? "Các số \"Lớn lên\" không gửi được, phải ra bản mới." : "Người chơi đang có đúng các số này rồi.");
                 return;
             }
-            string list = last == null ? $"Lần đầu gửi: cả {now.Numbers.Count} số."
+            string list = last == null ? $"Lần đầu gửi: cả {mine.Count} số."
                 : changed.Count == 0 ? $"Số không đổi, chỉ ghi lại là dùng cho cả bản {now.Version}."
                 : string.Join("\n", changed.Take(15).Select(n => $"•  {Numbers.Title(n.Key)}: {(old.TryGetValue(n.Key, out double was) ? was : "chưa có")} → {n.Value}")) + (changed.Count > 15 ? $"\n…và {changed.Count - 15} số nữa." : "");
             if (stay) list += "\n\nCác số trong nhóm \"Lớn lên\" không gửi được: máy chủ cũng tính theo chúng, nên phải ra bản mới.";
@@ -85,6 +115,23 @@ sealed partial class TuneWindow
             MessageBox.Show(this, "Chưa gửi được:\n\n" + e.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
         finally { _send.Enabled = true; }
+    }
+
+    /// <summary>Gọi sân thật đọc số vừa đưa lên, và chỉ báo xong khi chính nó nói là đang dùng đúng các số đó.</summary>
+    async Task Confirm(Dictionary<string, double> mine, int count)
+    {
+        for (int i = 0; i < 6; i++)
+        {
+            Say("Đã đưa lên, đang đợi sân thật đổi…");
+            if (await Post.Call() is { } live && mine.All(n => live.TryGetValue(n.Key, out double value) && Math.Abs(value - n.Value) < 1e-4))
+            {
+                Say(count > 0 ? $"Xong: sân thật đã đổi {count} số." : "Sân thật đang có đúng các số này rồi.");
+                return;
+            }
+            await Task.Delay(3500);
+            if (IsDisposed) return;
+        }
+        Say("Đã đưa lên. Sân thật chưa trả lời, nó sẽ tự đổi khi có người chơi.");
     }
 }
 #endif

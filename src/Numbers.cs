@@ -27,8 +27,12 @@ static class Numbers
 
     public static Version Mine => typeof(Numbers).Assembly.GetName().Version!;
 
-    /// <summary>Các số đang dùng, để gửi đi.</summary>
-    public static Sheet Current => new(Mine.ToString(3), _open.ToDictionary(o => o.Field.Name, o => Math.Round(Convert.ToDouble(o.Field.GetValue(null)), 4)));
+    /// <summary>Luật đấu trường: máy chủ giữ, app chỉ nghe theo. Các số còn lại là của app.</summary>
+    public static bool OnServer(string name) => name.StartsWith("Arena") && !name.StartsWith(nameof(Config.ArenaView));
+
+    /// <summary>Các số đang dùng của app hay của máy chủ, để gửi đi.</summary>
+    public static Dictionary<string, double> Current(bool server) =>
+        _open.Where(o => OnServer(o.Field.Name) == server).ToDictionary(o => o.Field.Name, o => Math.Round(Convert.ToDouble(o.Field.GetValue(null)), 4));
     public static string Title(string name) => _open.FirstOrDefault(o => o.Field.Name == name).Info is { } info ? $"{info.Group}: {info.Name}" : name;
 
     static volatile Sheet? _come; // vừa về, chờ lúc rắn rảnh mới dùng

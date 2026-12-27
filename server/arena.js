@@ -44,6 +44,9 @@ const KNOBS = {
   ArenaLose: ['lose', 0, 0.3], ArenaKeep: ['keep', 0, 1], ArenaDrop: ['drop', 0, 1], ArenaLeast: ['least', 0, 2], ArenaSlow: ['slow', 1, 50, 0], ArenaRot: ['rot', 5, 120],
 };
 
+/** Các số đang dùng, theo tên trong bảng chỉnh. */
+export const current = () => Object.fromEntries(Object.entries(KNOBS).map(([name, [rule, , , at]]) => [name, at === undefined ? RULES[rule] : RULES[rule][at]]));
+
 /** Dùng các số tác giả vừa chỉnh; tên lạ hay số hỏng thì bỏ qua. Trả về true nếu có gì đổi. */
 export function adopt(numbers) {
   let changed = false;
