@@ -263,6 +263,7 @@ public sealed partial class Snake
         _handSpeed = default;
         _spin = 0;
         StartFalling();
+        Seize();
         Mode = Mode.Held;
     }
 
@@ -274,9 +275,10 @@ public sealed partial class Snake
         StartFalling();
 
         // Vung càng mạnh thì cả thân càng bay đều theo tay, để phần đuôi trễ hơn không ghì chỗ đang nắm lại.
-        float speed = _handSpeed.Length(), max = MaxSpeed * _scale;
-        var fly = speed > max ? _handSpeed * (max / speed) : _handSpeed;
-        float share = 0.9f * Math.Clamp((speed / _scale - 250) / 750, 0, 1);
+        // Con nặng thì trễ theo tay, nên phải vung lâu hơn mới bay nhanh bằng con nhẹ.
+        float speed = _handSpeed.Length(), pace = _gripSpeed.Length(), max = MaxSpeed * _scale;
+        var fly = pace > max ? _gripSpeed * (max / pace) : _gripSpeed;
+        float share = 0.9f * Math.Clamp((pace / _scale - 250) / 750, 0, 1);
         for (int i = 0; i < Count; i++) _vel[i] = Vector2.Lerp(_vel[i], fly, share);
         _thrown = speed > 600 * _scale;
         if (speed > Config.DizzyThrow * _scale) _dizzy = Config.DizzySeconds;
@@ -377,7 +379,7 @@ public sealed partial class Snake
     void UpdateRoll(float dt)
     {
         if (Mode == Mode.Eating) return;
-        float rate = Math.Min(1, dt * 12);
+        float rate = Math.Min(1, dt * (Mode == Mode.Held ? 45 : 12)); // đang vặn mình trong tay thì cả thân lật theo đầu cho nhanh
         for (int i = 0; i < Count; i++)
         {
             // Lưng sâu đo cong dựng đứng, nên lấy hướng của cả thân.
@@ -397,7 +399,8 @@ public sealed partial class Snake
             else if (_contact[i] != 0) up = new Vector2(0, -1);
             else
             {
-                if (i > 0) _roll[i] += (_roll[i - 1] - _roll[i]) * rate;
+                if (i == 0 && Mode == Mode.Held && _facing != 0) _roll[0] += (-_facing - _roll[0]) * rate; // ngóc đầu nhìn quanh thì lưng ở phía trên
+                else if (i > 0) _roll[i] += (_roll[i - 1] - _roll[i]) * rate;
                 else _roll[0] += ((_roll[0] < 0 ? -1 : 1) - _roll[0]) * rate;
                 continue;
             }
@@ -1361,7 +1364,11 @@ public sealed partial class Snake
             Slither();
         }
         if (slither ? _folded : buried && stuffed) Unfold(h, buried);
-        float drag = MathF.Exp(-h * (!slither ? 0.6f : stuffed ? 8 : 3));
+        bool held = Mode == Mode.Held;
+        if (held) Strain(h, world);
+        else if (Mode == Mode.Falling) _firm = Math.Max(0, _firm - h / 0.3f);
+        else _firm = 0;
+        float drag = MathF.Exp(-h * (held ? 1.6f + 2 * (1 - _panic) : !slither ? 0.6f : stuffed ? 8 : 3));
         for (int i = _anchored; i < Count; i++)
         {
             if (Pinned(i)) continue;
@@ -1369,22 +1376,17 @@ public sealed partial class Snake
             _vel[i] *= drag;
             _pos[i] += _vel[i] * h;
         }
-        if (Mode == Mode.Held)
-        {
-            var d = _hand - _pos[_heldNode];
-            float max = 6000 * _scale * h;
-            _pos[_heldNode] += d.Length() > max ? Vector2.Normalize(d) * max : d;
-            world.Confine(ref _pos[_heldNode], RadiusAt(_heldNode));
-        }
+        if (held) Heave(h, world);
+        if (_firm > 0) Flex(h);
 
         Array.Clear(_bump);
         _soft = Math.Max(0, _soft - h / 1.2f);
-        float firm = 1 - _soft;
+        float firm = 1 - _soft, kink = 1.6f + 0.33f * _firm * Math.Min(1, Config.HeldFirm);
         int first = Math.Max(0, _anchored - 1);
         for (int iter = 0; iter < 12; iter++)
         {
             for (int i = first; i < Count - 1; i++) Link(i, i + 1, _spacing * 0.85f * firm, _spacing);
-            for (int i = first; i < Count - 2; i++) if (!_lax[i + 1]) Link(i, i + 2, _spacing * 1.6f * firm, float.MaxValue);
+            for (int i = first; i < Count - 2; i++) if (!_lax[i + 1]) Link(i, i + 2, _spacing * kink * firm, float.MaxValue);
             if (stuffed) Stiffen(firm);
             for (int i = _anchored; i < Count; i++) if (!Pinned(i)) Collide(i, world);
         }

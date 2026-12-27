@@ -31,7 +31,7 @@ static class Config
     [Tune("Động tác ăn (giây)", "Nuốt hết lúc", 1.3, 12, 0.1)] public static float SwallowAt = 5.5f;
     [Tune("Động tác ăn (giây)", "Xong bữa lúc", 1.7, 15, 0.1)] public static float BiteTime = 10f;
     [Tune("Động tác ăn (giây)", "Hàm nhích mấy lần", 1, 15, 1)] public static int JawSteps = 6;
-    [Tune("Động tác ăn (giây)", "Cú nuốt cuối kéo dài", 0.5, 3, 0.1)] public static float LastGulp = 3f; // khựng lại, há rộng, đớp nốt rồi ngửa đầu nuốt ực; dài hơn một nấc thường thì nuốt hết trễ đi bấy nhiêu
+    [Tune("Động tác ăn (giây)", "Cú nuốt cuối kéo dài", 0.5, 3, 0.1)] public static float LastGulp = 1f; // khựng lại, há rộng, đớp nốt rồi ngửa đầu nuốt ực; dài hơn một nấc thường thì nuốt hết trễ đi bấy nhiêu
 
     // Chóng mặt
     [Tune("Chóng mặt", "Choáng mấy giây (0 là tắt)", 0, 5, 0.1)] public static float DizzySeconds = 1f; // tính từ lúc đáp xuống
@@ -53,6 +53,12 @@ static class Config
     // Chuyển động
     [Tune("Chuyển động", "Tốc độ bò", 20, 400, 5)] public static float CrawlSpeed = 80f; // pixel mỗi giây với con cỡ 1
     [Tune("Chuyển động", "Trọng lực", 400, 6000, 100)] public static float Gravity = 5000f;
+
+    // Lúc bị nắm lên bằng chuột
+    [Tune("Khi bị nắm", "Nặng tay (0,1 là nhẹ tênh)", 0.1, 3, 0.1)] public static float HeldWeight = 1f; // con to tự nặng hơn con bé
+    [Tune("Khi bị nắm", "Thân cứng cỡ nào (0 là như dây thừng)", 0, 2, 0.1)] public static float HeldFirm = 0.2f;
+    [Tune("Khi bị nắm", "Quẫy mạnh cỡ nào (0 là buông xuôi)", 0, 2, 0.1)] public static float HeldSquirm = 0f;
+    [Tune("Khi bị nắm", "Giữ yên mấy giây thì dịu lại", 0.5, 15, 0.5)] public static float HeldCalm = 0.5f;
 }
 
 /// <summary>Tên và khoảng kéo của một số trong bảng chỉnh. Bản phát hành bỏ hẳn các nhãn này lúc biên dịch.</summary>

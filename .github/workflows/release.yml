@@ -37,8 +37,9 @@ jobs:
           **Cài đặt:** tải `Snake-Setup.exe` bên dưới rồi chạy. Đang có bản cũ thì nó tự thay bằng bản mới và giữ nguyên dữ liệu nuôi.
 
           **Có gì mới**
+          - Nắm rắn lên có sức nặng: thân trễ theo tay, rắn càng to càng ì và ném càng gần.
           - Rắn to bò và ăn mượt hơn hẳn, tốn ít CPU và RAM hơn.
-          - Cú nuốt cuối khác những cú trước: khựng lại, há rộng, đớp nốt rồi ngửa đầu nuốt ực.
+          - Cú nuốt cuối gọn hơn: há rộng, đớp nốt rồi ngửa đầu nuốt ực.
           - Sửa lỗi bấm icon mà không thấy cửa sổ: khi cửa sổ bị cất ra ngoài màn hình, hoặc bị một phần mềm "luôn trên cùng" che mất.
           - Hiện số phiên bản trên tiêu đề cửa sổ.
           - Sửa vệt da dính giữa cằm và thân khi rắn há miệng cúi xuống ăn; cổ vòng rộng hơn, vân da liền hơn chỗ cuốn icon.
