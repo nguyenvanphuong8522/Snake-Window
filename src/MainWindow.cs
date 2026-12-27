@@ -16,7 +16,8 @@ sealed class MainWindow : Form
     readonly Sheet _home = new(); // màn hình chính; mở trang khác thì cả tấm này ẩn đi
     Panel? _page;                 // bảng xếp hạng hoặc trang tài khoản đang mở
     readonly Scene _scene;
-    readonly Pill _rest, _more, _skins, _arena, _ranks, _account, _sheds;
+    readonly RestSwitch _rest;
+    readonly Pill _more, _skins, _arena, _ranks, _account, _sheds, _fresh;
     readonly Speaker _sound;
     readonly Tick _desk;
     readonly Label _ageTitle, _age, _mealsTitle, _meals, _grownTitle, _grown, _color, _pattern, _hint;
@@ -54,8 +55,14 @@ sealed class MainWindow : Form
         (_ageTitle, _age) = (AddLabel("Đã nuôi", Faint), AddLabel("", Ink));
         (_mealsTitle, _meals) = (AddLabel("Đã ăn", Faint), AddLabel("", Ink));
         (_grownTitle, _grown) = (AddLabel("Lớn được", Faint), AddLabel("", Ink));
-        _rest = AddPill("", () => _keeper.ToggleRest());
-        _rest.ForeColor = Color.White;
+        _rest = new RestSwitch(_scene);
+        _rest.Click += (_, _) => { _keeper.ToggleRest(); Reload(); };
+        _scene.Controls.Add(_rest);
+        _arena = AddPill("Đấu trường", () => _keeper.ShowArena());
+        _arena.Fill = Leaf;
+        _arena.ForeColor = Color.White;
+        _arena.Swords = true;
+        _tips.SetToolTip(_arena, "Đưa rắn vào sân chung với rắn của mọi người.\nĐâm đầu vào rắn khác là chết, 30 giây sau hồi sinh. Rắn đang nuôi không sao cả.");
         _color = AddLabel("Màu da", Faint);
         AddSwatch(null);
         foreach (int rgb in ColorWindow.Swatches.Skip(1)) AddSwatch(rgb);
@@ -74,13 +81,12 @@ sealed class MainWindow : Form
         _tips.SetToolTip(_desk, "Rắn nằm dưới mọi cửa sổ khác.\nThu nhỏ hết cửa sổ (Win + D) thì mới thấy.");
         _home.Controls.Add(_desk);
         _hint = AddLabel($"Kéo icon ngoài desktop vào con rắn để cho ăn.\nIcon càng to, rắn càng mau lớn.", Notice);
+        _fresh = AddPill("", Fetch); // có bản mới thì hiện lên, thế chỗ dòng chữ đỏ
+        _fresh.Fill = Color.FromArgb(255, 224, 150);
+        _fresh.Visible = false;
         _sound = new Speaker(_scene);
         _sound.Click += (_, _) => { _keeper.ToggleSound(); Reload(); };
         _scene.Controls.Add(_sound);
-        _arena = AddPill("Đấu trường", () => _keeper.ShowArena());
-        _arena.Fill = Color.FromArgb(222, 240, 214);
-        _arena.Swords = true;
-        _tips.SetToolTip(_arena, "Đưa rắn vào sân chung với rắn của mọi người.\nĐâm đầu vào rắn khác là chết, 30 giây sau hồi sinh. Rắn đang nuôi không sao cả.");
         _ranks = AddPill("Xếp hạng", () => _keeper.ShowRanking());
         _ranks.Trophy = true;
         _account = AddPill("Tài khoản", () => _keeper.ShowAccount());
@@ -92,7 +98,18 @@ sealed class MainWindow : Form
         _clock.Tick += (_, _) => Tick();
         Arrange(DeviceDpi / 96f);
         Reload();
+        AskForNews();
     }
+
+    /// <summary>Có bản mới thì báo ngay trên màn hình chính. Chỉ hỏi lúc mở chương trình, không nhắc giữa chừng.</summary>
+    async void AskForNews()
+    {
+        if (await Release.Newer is not { } latest || IsDisposed) return;
+        _fresh.Text = $"Có bản mới {latest} · Bấm để tải";
+        (_fresh.Visible, _hint.Visible) = (true, false);
+    }
+
+    void Fetch() => _fresh.Text = Release.Download() ? "Tải xong thì chạy Snake-Setup.exe để cập nhật" : "Không mở được trình duyệt, bấm để thử lại";
 
     Label AddLabel(string text, Color color)
     {
@@ -137,7 +154,7 @@ sealed class MainWindow : Form
         Font text = Face("Segoe UI", 13), small = Face("Segoe UI", 12), strong = Face("Segoe UI Semibold", 16), big = Face("Segoe UI Semibold", 19);
 
         SuspendLayout();
-        ClientSize = new Size(Px(360), Px(Cloud.Available ? 570 : 526));
+        ClientSize = new Size(Px(360), Px(526));
         Font = text;
         _home.Bounds = new Rectangle(Point.Empty, ClientSize);
         if (_page != null) _page.Bounds = _home.Bounds;
@@ -159,8 +176,10 @@ sealed class MainWindow : Form
         }
         _bar = Box(24, 252, 312, 8);
 
-        _rest.Bounds = Box(60, 270, 240, 50);
-        _rest.Font = big;
+        _rest.Font = Face("Segoe UI Semibold", 12.5f);
+        _rest.Bounds = Box(12, 12, 130, 28);
+        _arena.Bounds = Box(40, 270, 280, 50);
+        _arena.Font = big;
 
         _color.Bounds = Box(24, 331, 62, 28);
         for (int i = 0; i < _swatches.Count; i++) _swatches[i].Bounds = Box(91 + i * 23, 334, 22, 22);
@@ -174,11 +193,10 @@ sealed class MainWindow : Form
 
         _hint.Bounds = Box(16, 431, 328, 36);
         _hint.Font = small;
-        _arena.Bounds = Box(16, 474, 328, 38);
-        _arena.Font = strong;
-        _ranks.Bounds = Box(16, 520, 106, 36);
-        _account.Bounds = Box(127, 520, 112, 36);
-        _sheds.Bounds = Cloud.Available ? Box(244, 520, 100, 36) : Box(100, 474, 160, 36);
+        _fresh.Bounds = Box(24, 432, 312, 34);
+        _ranks.Bounds = Box(16, 474, 106, 36);
+        _account.Bounds = Box(127, 474, 112, 36);
+        _sheds.Bounds = Cloud.Available ? Box(244, 474, 100, 36) : Box(100, 474, 160, 36);
         ResumeLayout();
         foreach (var font in old) font.Dispose();
         _home.Invalidate();
@@ -236,7 +254,9 @@ sealed class MainWindow : Form
         Write(_age, time.TotalHours >= 1 ? $"{(int)time.TotalHours} giờ {time.Minutes}p" : $"{time.Minutes} phút");
         Write(_meals, $"{state.Meals} bữa");
         Write(_grown, $"{grown * 100:0}%");
-        Write(_rest, _keeper.Resting ? "Gọi dậy" : "Cho ngủ");
+        Write(_rest, _keeper.Chosen.Status);
+        string nap = _keeper.Resting ? "Gọi dậy" : "Cho ngủ";
+        if (_rest.AccessibleName != nap) _tips.SetToolTip(_rest, _rest.AccessibleName = nap);
 
         (_desk.On, _desk.Aside) = (_keeper.DesktopOnly, _keeper.DesktopOnly ? "Win + D để xem rắn" : "");
         _sound.On = _keeper.Sound;
@@ -297,7 +317,6 @@ sealed class MainWindow : Form
 
     void Blend()
     {
-        _rest.Fill = Mix(Leaf, Sun, _night);
         _rest.Night = _night;
         _scene.Night = _night;
     }
@@ -477,7 +496,6 @@ sealed class Tick : Button
 sealed class Pill : Button
 {
     Color _fill = Color.Gray;
-    float _night = -1;
     bool _over, _down;
 
     public Pill()
@@ -490,9 +508,6 @@ sealed class Pill : Button
     public bool Trophy { get; set; }
     public bool Person { get; set; }
     public bool Swords { get; set; }
-
-    /// <summary>0 là đang thức (vẽ mặt trăng), 1 là đang ngủ (vẽ mặt trời); âm là không vẽ hình.</summary>
-    public float Night { set { if (_night == value) return; _night = value; Invalidate(); } }
 
     protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); _over = true; Invalidate(); }
     protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); _over = false; Invalidate(); }
@@ -539,12 +554,11 @@ sealed class Pill : Button
         var color = Enabled ? ForeColor : MainWindow.Mix(ForeColor, back, 0.55f);
         const TextFormatFlags Flags = TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine;
         var size = TextRenderer.MeasureText(g, Text, Font, Size, Flags);
-        int glyph = Trophy || Person || Swords ? (int)(Height * 0.5f) : _night < 0 ? 0 : (int)(Height * 0.42f), gap = glyph / 2, x = (Width - size.Width - glyph - (glyph > 0 ? gap : 0)) / 2;
+        int glyph = Trophy || Person || Swords ? (int)(Height * 0.5f) : 0, gap = glyph / 2, x = (Width - size.Width - glyph - (glyph > 0 ? gap : 0)) / 2;
         var spot = new RectangleF(x, (Height - glyph) / 2f, glyph, glyph);
         if (Trophy) Cup(g, spot);
         else if (Person) Head(g, spot);
         else if (Swords) Duel(g, spot);
-        else if (glyph > 0) Glyph(g, spot, color, fill);
         TextRenderer.DrawText(g, Text, Font, new Rectangle(x + (glyph > 0 ? glyph + gap : 0), 0, size.Width + 2, Height - 1), color, Flags);
     }
 
@@ -567,13 +581,13 @@ sealed class Pill : Button
     }
 
     /// <summary>Hai con rắn vắt chéo nhau.</summary>
-    static void Duel(Graphics g, RectangleF r)
+    void Duel(Graphics g, RectangleF r)
     {
         foreach (int side in (ReadOnlySpan<int>)[-1, 1])
         {
             float X(float x) => r.X + r.Width * (0.5f + side * x);
             float Y(float y) => r.Y + r.Height * y;
-            var color = side < 0 ? Color.FromArgb(62, 146, 84) : Color.FromArgb(222, 132, 44);
+            var color = side < 0 ? ForeColor : Color.FromArgb(255, 206, 92);
             using var line = new Pen(color, r.Width * 0.15f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
             using var head = new SolidBrush(color);
             g.DrawBezier(line, X(-0.42f), Y(0.95f), X(0.25f), Y(0.95f), X(-0.35f), Y(0.4f), X(0.3f), Y(0.2f));
@@ -589,26 +603,6 @@ sealed class Pill : Button
         body.AddArc(r.X + r.Width * 0.08f, r.Y + r.Height * 0.54f, r.Width * 0.84f, r.Height * 0.84f, 180, 180);
         body.CloseFigure();
         g.FillPath(brush, body);
-    }
-
-    void Glyph(Graphics g, RectangleF r, Color color, Color behind)
-    {
-        using var brush = new SolidBrush(color);
-        float cx = r.X + r.Width / 2, cy = r.Y + r.Height / 2, half = r.Width / 2;
-        if (_night < 0.5f)
-        {
-            g.FillEllipse(brush, r);
-            using var cut = new SolidBrush(behind);
-            g.FillEllipse(cut, r.X + r.Width * 0.34f, r.Y - r.Height * 0.12f, r.Width * 0.92f, r.Height * 0.92f);
-            return;
-        }
-        g.FillEllipse(brush, cx - half * 0.5f, cy - half * 0.5f, half, half);
-        using var ray = new Pen(color, half * 0.17f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
-        for (int i = 0; i < 8; i++)
-        {
-            var (sin, cos) = MathF.SinCos(i * MathF.PI / 4);
-            g.DrawLine(ray, cx + cos * half * 0.72f, cy + sin * half * 0.72f, cx + cos * half * 0.98f, cy + sin * half * 0.98f);
-        }
     }
 }
 
@@ -653,6 +647,73 @@ abstract class RoundIcon : Button
         g.ScaleTransform(s, s);
         Draw(g, brush, line);
         g.ResetTransform();
+    }
+}
+
+/// <summary>Công tắc ngủ ở góc trái khung cảnh: chữ là rắn đang làm gì, gạt sang trái là cho ngủ, sang phải là gọi dậy.</summary>
+sealed class RestSwitch : Button
+{
+    readonly Scene _scene;
+    float _night;
+    bool _over;
+
+    public RestSwitch(Scene scene)
+    {
+        _scene = scene;
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
+        Cursor = Cursors.Hand;
+    }
+
+    /// <summary>0 là đang thức, 1 là đang ngủ.</summary>
+    public float Night { set { if (_night == value) return; _night = value; Invalidate(); } }
+
+    protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); _over = true; Invalidate(); }
+    protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); _over = false; Invalidate(); }
+    protected override void OnTextChanged(EventArgs e) { base.OnTextChanged(e); Fit(); }
+    protected override void OnFontChanged(EventArgs e) { base.OnFontChanged(e); Fit(); }
+    protected override void OnSizeChanged(EventArgs e) { base.OnSizeChanged(e); Fit(); }
+
+    const TextFormatFlags Flags = TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine;
+
+    void Fit()
+    {
+        int wide = TextRenderer.MeasureText(Text, Font, Size.Empty, Flags).Width + (int)(Height * 2.15f);
+        if (Width != wide) Width = wide;
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.TranslateTransform(-Left, -Top);
+        _scene.Sky(g);
+        g.ResetTransform();
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        float h = Height, tall = h * 0.62f, wide = h * 1.12f, x = h * 0.24f, y = (h - 1 - tall) / 2, knob = tall * 0.78f, rim = (tall - knob) / 2;
+        Pill.FillRound(g, new RectangleF(0.5f, 0.5f, Width - 1.5f, h - 1.5f), h / 2 - 1, _scene.Chip(_over ? 255 : 210));
+        if (Focused && ShowFocusCues)
+        {
+            using var ring = new Pen(_scene.Ink, Math.Max(1, h / 22f)) { DashStyle = DashStyle.Dot };
+            using var around = Pill.Round(new RectangleF(2, 2, Width - 5, h - 5), h / 2 - 3);
+            g.DrawPath(ring, around);
+        }
+
+        // Nút gạt: thức thì nằm bên phải và là mặt trời, ngủ thì sang trái và khuyết thành mặt trăng.
+        var track = MainWindow.Mix(Color.FromArgb(62, 146, 84), Color.FromArgb(92, 102, 160), _night);
+        Pill.FillRound(g, new RectangleF(x, y, wide, tall), tall / 2, track);
+        var at = new RectangleF(x + rim + (wide - tall) * (1 - _night), y + rim, knob, knob);
+        using (var light = new SolidBrush(MainWindow.Mix(Color.White, Color.FromArgb(255, 236, 170), _night))) g.FillEllipse(light, at);
+        if (_night > 0.02f)
+        {
+            using var bite = new SolidBrush(track);
+            var before = g.Save();
+            using var inside = new GraphicsPath();
+            inside.AddEllipse(at);
+            g.SetClip(inside);
+            float cut = knob * (1 - 0.68f * _night);
+            g.FillEllipse(bite, at.X + cut, at.Y - knob * 0.14f, knob * 0.95f, knob * 0.95f);
+            g.Restore(before);
+        }
+        TextRenderer.DrawText(g, Text, Font, new Rectangle((int)(x + wide + h * 0.26f), 0, Width, Height - 1), _scene.Ink, Flags);
     }
 }
 
@@ -884,10 +945,10 @@ sealed class Scene : Control
             if (_asleep) Snore(g, x + (_model.Nodes[0].X - _box.X), y + (_model.Nodes[0].Y - _box.Y));
         }
 
-        // Trạng thái ở góc trái.
+        if (!Backed) return; // cửa sổ chính có nút ngủ ghi luôn trạng thái ở góc đó
         using var font = new Font("Segoe UI Semibold", 12.5f * k, GraphicsUnit.Pixel);
         var size = g.MeasureString(_status, font);
-        var chip = new RectangleF((Backed ? 46 : 12) * k, (Backed ? 14 : 12) * k, size.Width + 16 * k, 24 * k);
+        var chip = new RectangleF(46 * k, 14 * k, size.Width + 16 * k, 24 * k);
         Pill.FillRound(g, chip, 12 * k, Chip(210));
         using var ink = new SolidBrush(Ink);
         g.DrawString(_status, font, ink, chip.X + 8 * k, chip.Y + (chip.Height - size.Height) / 2);

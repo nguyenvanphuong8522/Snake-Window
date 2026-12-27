@@ -78,12 +78,12 @@ sealed class RankPage : Panel
         _podium.Dress(look);
         _back.Bounds = Box(12, 12, 28, 28);
         _refresh.Bounds = Box(320, 12, 28, 28);
-        _list.Bounds = Box(10, 212, 340, 190);
+        _list.Bounds = Box(10, 212, 340, 146);
         _list.Dress(look);
-        _card.Bounds = Box(14, 412, 332, 52);
+        _card.Bounds = Box(14, 368, 332, 52);
         _card.Dress(look);
         _head.Font = look.Strong;
-        _head.Bounds = Box(14, 410, 332, 22);
+        _head.Bounds = Box(14, 366, 332, 22);
         _note.Font = look.Small;
         _name.Font = Face("Segoe UI", 15);
         ResumeLayout();
@@ -97,12 +97,12 @@ sealed class RankPage : Panel
     void Place()
     {
         bool joined = _keeper.Ranked;
-        _note.Bounds = joined ? _place(14, 472, 332, 36) : _place(14, 434, 332, 80);
-        _name.Bounds = _place(14, 520, _naming ? 156 : 206, 36);
-        _join.Bounds = _naming ? _place(178, 520, 80, 36) : _place(228, 520, 118, 36);
-        _cancel.Bounds = _place(266, 520, 80, 36);
-        _rename.Bounds = _place(72, 520, 104, 36);
-        _leave.Bounds = _place(184, 520, 104, 36);
+        _note.Bounds = joined ? _place(14, 428, 332, 36) : _place(14, 390, 332, 80);
+        _name.Bounds = _place(14, 476, _naming ? 156 : 206, 36);
+        _join.Bounds = _naming ? _place(178, 476, 80, 36) : _place(228, 476, 118, 36);
+        _cancel.Bounds = _place(266, 476, 80, 36);
+        _rename.Bounds = _place(72, 476, 104, 36);
+        _leave.Bounds = _place(184, 476, 104, 36);
     }
 
     /// <summary>Con lăn ở đâu trong cửa sổ cũng cuộn danh sách.</summary>

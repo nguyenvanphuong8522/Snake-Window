@@ -75,12 +75,13 @@ test('mọi con bò nhanh như nhau, con to quẹo rộng hơn', () => {
     const f = new Field(), a = put(f, 1, 0, 0, 0, grown);
     let turn = 0, last = 0;
     run(f, 1, () => { a.want = a.angle + 2; });
+    const from = f.time;
     for (last = a.angle; turn < Math.PI;) { a.want = a.angle + 2; f.step(); turn += a.angle - last; last = a.angle; }
-    return { far: a.far - a.length, time: f.time };
+    return { far: a.far - a.length, time: f.time, turning: f.time - from };
   };
   const small = way(0), big = way(1);
   assert.ok(Math.abs(small.far / small.time - big.far / big.time) < 2);
-  assert.ok(big.time > small.time * 1.5);
+  assert.ok(big.turning > small.turning * 2);
 });
 
 test('lao nhanh được chừng hai giây rồi phải chờ hồi sức', () => {

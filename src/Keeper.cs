@@ -43,6 +43,9 @@ sealed partial class Keeper : ApplicationContext
     long _last = Stopwatch.GetTimestamp(), _frames;
     float _sinceScan = 1, _sinceLayer = 1, _sinceCheck = 1, _sinceSave, _sinceHide, _sinceRank = 3500; // gửi điểm lần đầu sau khi mở chừng hai phút
     bool _saveFailed;
+#if !TUNE
+    float _sinceNumbers = 300; // mở lên là hỏi ngay
+#endif
 
     public Keeper()
     {
@@ -267,10 +270,19 @@ sealed partial class Keeper : ApplicationContext
             _sinceOnline = 0;
             if (SignedIn && Cloud.Available) _ = SaveOnline();
         }
+#if !TUNE // đang kéo thử thì đừng để số từ mạng chen vào
+        _sinceNumbers += dt;
+        if (_sinceNumbers >= 300)
+        {
+            _sinceNumbers = 0;
+            Numbers.Ask();
+        }
+#endif
         _sinceCheck += dt;
         if (_sinceCheck >= 1)
         {
             _sinceCheck = 0;
+            if (_pets.All(p => p.Snake is { Biting: false, Mode: not (Mode.Eating or Mode.Held), Molt: not (Molt.Rub or Molt.Out) })) Numbers.Use();
             CheckFullscreen();
             _audible = _nest.Sound && (Config.HissVolume > 0 || Config.ThudVolume > 0) && !_hidden && !_asleep && !_covered && Away() < 120;
             Hiss.Hold(_audible);

@@ -1,10 +1,9 @@
-using System.Diagnostics;
-
 namespace SnakePet;
 
 /// <summary>
 /// Mọi con số để chỉnh cho con vật. Sửa thẳng ở đây rồi build lại, hoặc chạy "dotnet run -c Tune" để kéo thử
-/// ngay lúc nó đang bò rồi bấm "Ghi vào mã nguồn". Bản phát hành (Release) không có bảng chỉnh, người chơi không đổi được.
+/// ngay lúc nó đang bò rồi bấm "Ghi vào mã nguồn", hoặc "Gửi cho người chơi" để ai cũng có ngay mà không cần bản mới (xem Numbers.cs).
+/// Bản phát hành (Release) không có bảng chỉnh, người chơi không đổi được.
 /// </summary>
 static class Config
 {
@@ -71,8 +70,8 @@ static class Config
     [Tune("Khi bị nắm", "Giữ yên mấy giây thì dịu lại", 0.5, 15, 0.5)] public static float HeldCalm = 0.5f;
 }
 
-/// <summary>Tên và khoảng kéo của một số trong bảng chỉnh. Bản phát hành bỏ hẳn các nhãn này lúc biên dịch.</summary>
-[Conditional("TUNE"), AttributeUsage(AttributeTargets.Field)]
+/// <summary>Tên và khoảng kéo của một số trong bảng chỉnh. Số lấy từ mạng về cũng không được ra ngoài khoảng này.</summary>
+[AttributeUsage(AttributeTargets.Field)]
 sealed class TuneAttribute(string group, string name, double min, double max, double step) : Attribute
 {
     public string Group => group;

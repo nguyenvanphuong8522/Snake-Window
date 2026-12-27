@@ -13,7 +13,7 @@ export const RULES = {
   dashFor: 2,        // lao được mấy giây thì hết sức
   rest: 6,           // nghỉ mấy giây thì sức đầy lại
   again: 0.25,       // cạn sức rồi thì phải hồi tới mức này mới lao tiếp được
-  turn: [22, 18],    // vòng quẹo hẹp nhất: số đầu cộng số sau nhân cỡ rắn; rắn to quẹo rộng hơn
+  turn: [14, 11],    // vòng quẹo hẹp nhất: số đầu cộng số sau nhân cỡ rắn; rắn to quẹo rộng hơn
   wait: 30,          // chết rồi chờ mấy giây
   shield: 3,         // vừa vào sân thì mấy giây không chết và không hạ được ai
   linger: 5,         // mất kết nối thì rắn còn trong sân mấy giây

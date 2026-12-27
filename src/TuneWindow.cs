@@ -7,7 +7,7 @@ using System.Text.RegularExpressions;
 namespace SnakePet;
 
 /// <summary>Bảng kéo thử các số trong Config ngay lúc con vật đang chạy, rồi ghi số vừa ý vào mã nguồn.</summary>
-sealed class TuneWindow : Form
+sealed partial class TuneWindow : Form
 {
     sealed class Row(FieldInfo field, TuneAttribute info)
     {
@@ -31,12 +31,11 @@ sealed class TuneWindow : Form
         (nameof(Config.NewbornSize), nameof(Config.AdultSize), 0), (nameof(Config.SecondAt), nameof(Config.ThirdAt), 0),
         (nameof(Config.ContactAt), nameof(Config.RiseAt), 0), (nameof(Config.ContactAt), nameof(Config.SwallowAt), 0.5), (nameof(Config.SwallowAt), nameof(Config.BiteTime), 0.4),
     ];
-    static readonly string[] Sizing = [nameof(Config.NewbornSize), nameof(Config.AdultSize), nameof(Config.GrowHours), nameof(Config.MealHours)];
 
     readonly Keeper _keeper;
     readonly List<Row> _rows = [];
     readonly Label _say;
-    readonly Button _write;
+    readonly Button _write, _send;
     readonly TrackBar _age;
     readonly Label _ageName;
     readonly float _k;
@@ -60,7 +59,7 @@ sealed class TuneWindow : Form
         ClientSize = new Size(Px(470), Math.Min(Px(860), area.Height - Px(60)));
         Location = new Point(area.Left + Px(12), area.Top + Px(12));
 
-        var foot = new Panel { Dock = DockStyle.Bottom, Height = Px(136), BackColor = Color.FromArgb(244, 246, 242) };
+        var foot = new Panel { Dock = DockStyle.Bottom, Height = Px(170), BackColor = Color.FromArgb(244, 246, 242) };
         var list = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
         Controls.Add(list);
         Controls.Add(foot);
@@ -117,9 +116,11 @@ sealed class TuneWindow : Form
         Add("Tiêu hết ngay", 106, 38, () => { _keeper.Chosen.Snake.Digest(100000); Say("Bụng đã rỗng."); });
         x = Px(12);
         Add("Về số trong mã nguồn", 160, 72, Undo);
-        _write = Add("Ghi vào mã nguồn", 160, 72, Write);
+        _write = Add("Ghi vào mã nguồn", 160, 72, () => Write());
         Add("Lột da ngay", 106, 72, () => { _keeper.Chosen.ShedNow(); Say("Da đục dần trong 4 giây, rồi nó xuống sàn lột."); });
-        _say = new Label { Bounds = new Rectangle(Px(12), Px(106), Px(446), Px(24)), ForeColor = Color.FromArgb(112, 122, 110), Text = "Kéo là đổi ngay. Rắn ở đây là rắn thử, không đụng tới rắn bạn đang nuôi." };
+        x = Px(12);
+        _send = Add("Gửi cho người chơi", 326, 106, Send);
+        _say = new Label { Bounds = new Rectangle(Px(12), Px(140), Px(446), Px(24)), ForeColor = Color.FromArgb(112, 122, 110), Text = "Kéo là đổi ngay. Rắn ở đây là rắn thử, không đụng tới rắn bạn đang nuôi." };
         foot.Controls.Add(_say);
         Fill();
     }
@@ -133,7 +134,7 @@ sealed class TuneWindow : Form
         if (_filling) return;
         row.Value = Math.Clamp(value, row.Info.Min, row.Info.Max);
         KeepOrder(row.Field.Name);
-        if (Sizing.Contains(row.Field.Name)) _keeper.Chosen.Refit();
+        if (Numbers.Fixed.Contains(row.Field.Name)) _keeper.Chosen.Refit();
         _keeper.Wake();
         Fill();
     }
@@ -191,7 +192,7 @@ sealed class TuneWindow : Form
 
     static string Source => Assembly.GetExecutingAssembly().GetCustomAttributes<AssemblyMetadataAttribute>().First(a => a.Key == "Config").Value!;
 
-    void Write()
+    bool Write()
     {
         try
         {
@@ -200,16 +201,17 @@ sealed class TuneWindow : Form
             foreach (var r in changed)
             {
                 var line = new Regex($@"(\b{r.Field.Name}\s*=\s*)[-\d.]+f?(\s*;)");
-                if (line.Count(text) != 1) { Say($"Không thấy dòng {r.Field.Name} trong Config.cs, chưa ghi gì."); return; }
+                if (line.Count(text) != 1) { Say($"Không thấy dòng {r.Field.Name} trong Config.cs, chưa ghi gì."); return false; }
                 string number = r.Value.ToString("0.####", CultureInfo.InvariantCulture) + (r.Field.FieldType == typeof(float) ? "f" : "");
                 text = line.Replace(text, m => m.Groups[1].Value + number + m.Groups[2].Value);
             }
             File.WriteAllText(Source, text);
             foreach (var r in changed) r.Written = r.Value;
             Fill();
-            Say($"Đã ghi {changed.Count} số vào src\\Config.cs. Build lại bộ cài là có hiệu lực.");
+            Say($"Đã ghi {changed.Count} số vào src\\Config.cs. Bấm \"Gửi cho người chơi\" để ai cũng có.");
+            return true;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Say("Không ghi được: " + e.Message); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Say("Không ghi được: " + e.Message); return false; }
     }
 
     /// <summary>Sắp thoát mà còn số chưa ghi thì hỏi trước khi bỏ.</summary>

@@ -165,7 +165,7 @@ sealed class ArenaClient(string key, int? color, Pattern pattern, Task first) : 
     public event Action<string, bool>? News;
     public event Action? Died;
 
-    Rules _rules = new(20, 2, 190, 1.9f, 2, 6, 0.25f, [22, 18], 30);
+    Rules _rules = new(20, 2, 190, 1.9f, 2, 6, 0.25f, [14, 11], 30);
     int _id = -1;
     float _wantRadius = 1300;
 
@@ -357,6 +357,8 @@ sealed class ArenaClient(string key, int? color, Pattern pattern, Task first) : 
         _late = sample > _base + 0.35 ? _late + 1 : 0;
         if (double.IsNaN(_base) || _late >= 5 || sample < _base - 0.5) (_base, _late) = (sample, 0); // máy chủ vừa khựng lại, hoặc mới vào
         else _base += (sample - _base) * (sample < _base ? 0.4 : 0.003);
+        // Tin tới sớm muộn thất thường, nhưng máy chủ tính đều: coi như tin nào cũng tới đúng hẹn, không thì rắn bị kéo tới kéo lui.
+        at = Math.Min(at, _base + tick / _rules.Rate);
         _jitter = Math.Max(_jitter * 0.985f, Math.Min(0.3f, (float)(sample - _base)));
 
         for (int i = 0; i < d[6]; i++)
@@ -419,7 +421,7 @@ sealed class ArenaClient(string key, int? color, Pattern pattern, Task first) : 
         if (seq != _heard && _sent[seq] > 0)
         {
             _trips[_trip++ % _trips.Length] = (float)Math.Clamp(now - _sent[seq], 0.01, 1);
-            _lag = Math.Min(0.6f, _trips.Min() + 0.02f);
+            _lag += (Math.Min(0.6f, _trips.Min() + 0.02f) - _lag) * (_trip < 4 ? 1 : 0.15f);
         }
         _heard = seq;
         if (!_alive) return;
@@ -461,7 +463,7 @@ sealed class ArenaClient(string key, int? color, Pattern pattern, Task first) : 
     /// <summary>Kéo dần về chỗ máy chủ nói; quá khứ cũng được sửa theo, để lần so sau không sửa hai lần.</summary>
     void Mend(float dt)
     {
-        float part = 1 - MathF.Exp(-dt * 7);
+        float part = 1 - MathF.Exp(-dt * (4 + _fix.Length() / 15)); // lệch ít thì sửa thong thả, sửa gắt nhìn như bò lúc nhanh lúc chậm
         Vector2 move = _fix * part;
         float turn = _fixAngle * part, power = _fixPower * part;
         (_fix, _fixAngle, _fixPower) = (_fix - move, _fixAngle - turn, _fixPower - power);
@@ -472,14 +474,14 @@ sealed class ArenaClient(string key, int? color, Pattern pattern, Task first) : 
         for (int i = 0; i < _past.Count; i++) _past[i] = _past[i] with { At = _past[i].At + move, Angle = _past[i].Angle + turn, Power = _past[i].Power + power };
     }
 
-    /// <summary>Chỉ gửi khi có gì mới, nhiều nhất tám lần mỗi giây; lâu không đổi thì vẫn báo là còn đây.</summary>
+    /// <summary>Chỉ gửi khi có gì mới, nhiều nhất mười lần mỗi giây; lâu không đổi thì vẫn báo là còn đây.</summary>
     void Send(float want, bool boost)
     {
         if (_socket is not { State: WebSocketState.Open } socket || !_sending.IsCompleted) return;
         double now = Now, since = now - _sentAt;
         int turn = (int)MathF.Round((want / MathF.Tau % 1 + 1) % 1 * 65536) & 65535, off = Math.Abs(turn - _sentTurn);
         bool turned = Math.Min(off, 65536 - off) > 220, dashed = boost != _sentDash; // chừng hơn một độ
-        if (since < 0.125 || !turned && !dashed && since < 2) return;
+        if (since < 0.1 || !turned && !dashed && since < 2) return;
         _seq++;
         (_sentAt, _sentTurn, _sentDash, _sent[_seq]) = (now, turn, boost, now);
         byte[] data = [(byte)turn, (byte)(turn >> 8), (byte)(boost ? 1 : 0), _seq];
@@ -493,7 +495,7 @@ sealed class ArenaClient(string key, int? color, Pattern pattern, Task first) : 
     // ------------------------------------------------------------------ mỗi khung hình
 
     /// <summary>want là hướng muốn đi, tính bằng radian.</summary>
-    public void Live(float dt, float want, bool boost)
+    public void Live(float dt, double now, float want, bool boost)
     {
         Read();
         if (State == Stage.Over) return;
@@ -511,7 +513,7 @@ sealed class ArenaClient(string key, int? color, Pattern pattern, Task first) : 
         Radius += Math.Clamp(_wantRadius - Radius, -150 * dt, 150 * dt);
         Wait = Math.Max(0, Wait - dt);
         _delay += (Math.Clamp(0.11f + _jitter, 0.13f, 0.4f) - _delay) * Math.Min(1, dt * 1.5f);
-        if (!double.IsNaN(_base)) _played = Math.Max(_played, (Now - _base - _delay) * _rules.Rate);
+        if (!double.IsNaN(_base)) _played = Math.Max(_played, (now - _base - _delay) * _rules.Rate);
 
         foreach (var f in Fighters.Values)
         {
@@ -525,7 +527,7 @@ sealed class ArenaClient(string key, int? color, Pattern pattern, Task first) : 
         if (Me is not { } me) return;
         if (_alive)
         {
-            Creep(Math.Min(dt, 0.1f), Now - dt, want, boost);
+            Creep(Math.Min(dt, 0.1f), now - dt, want, boost);
             Mend(dt);
             (me.Head, me.Angle) = (_at, _angle);
         }

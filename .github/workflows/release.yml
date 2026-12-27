@@ -37,6 +37,11 @@ jobs:
           **Cài đặt:** tải `Snake-Setup.exe` bên dưới rồi chạy. Đang có bản cũ thì nó tự thay bằng bản mới và giữ nguyên dữ liệu nuôi.
 
           **Có gì mới**
+          - Đấu trường mượt hơn hẳn: sân giờ vẽ bằng card màn hình (Direct3D 11 có sẵn trong Windows), tốn ít CPU hơn.
+          - Rắn trong sân bám chuột nhanh hơn: quẹo gắt hơn, và khung nhìn đi liền theo đầu rắn chứ không đuổi theo sau.
+          - Nút ngủ thành công tắc ở góc trên bên trái, nút Đấu trường to ở giữa cửa sổ.
+          - Có bản mới thì app báo ngay lúc mở, bấm một cái là tải.
+          - Những chỉnh sửa nhỏ như thè lưỡi, âm thanh, tốc độ bò tự tới máy bạn, không cần cài lại. App chỉ đọc từ GitHub, không gửi gì về bạn.
           - Đấu trường: đưa rắn đang nuôi vào sân chung với rắn của mọi người, đúng cỡ, đúng màu và vân. Trỏ chuột để lái, giữ chuột để lao nhanh.
           - Đâm đầu vào rắn khác là chết, 30 giây sau hồi sinh; xếp hạng trong sân theo số lần hạ. Thua trong sân không ảnh hưởng gì tới con rắn đang nuôi.
           - Muốn vào sân thì đặt biệt danh ở bảng xếp hạng trước. Nút Đấu trường hiện số người đang chơi.

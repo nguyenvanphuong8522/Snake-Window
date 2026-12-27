@@ -28,9 +28,6 @@ sealed unsafe partial class SnakePainter : IDisposable
     // Phía sau điểm cuối cùng thì chuyển dần sang bề dày của thân.
     static readonly Vector3[] SnakeYoung = [new(1.75f, 0.52f, -0.12f), new(1.45f, 0.66f, -0.08f), new(1f, 0.82f, -0.03f), new(0.4f, 0.94f, 0), new(-0.4f, 0.96f, 0), new(-1.1f, 0.86f, 0)];
     static readonly Vector3[] SnakeOld = [new(2.5f, 0.42f, -0.2f), new(2.05f, 0.54f, -0.15f), new(1.3f, 0.68f, -0.07f), new(0.5f, 0.82f, 0), new(-0.5f, 0.98f, 0), new(-1.2f, 0.92f, 0)];
-    // Đầu rắn nhìn từ trên xuống, dùng trong đấu trường: phình ra ở hai khớp hàm phía sau, mõm thuôn lại.
-    static readonly Vector3[] AboveYoung = [new(1.7f, 0.5f, 0), new(1.4f, 0.7f, 0), new(0.9f, 0.9f, 0), new(0.2f, 1.06f, 0), new(-0.5f, 1.08f, 0), new(-1.2f, 0.92f, 0)];
-    static readonly Vector3[] AboveOld = [new(2.2f, 0.46f, 0), new(1.8f, 0.64f, 0), new(1.15f, 0.86f, 0), new(0.3f, 1.12f, 0), new(-0.5f, 1.22f, 0), new(-1.3f, 0.98f, 0)];
     static readonly Vector3[] WormShape = [new(0.72f, 0.72f, 0), new(0.5f, 0.88f, 0), new(0.2f, 0.98f, 0), new(-0.3f, 1f, 0), new(-0.7f, 0.97f, 0)];
 
     static readonly PointF[] WormMouth = [new(1.33f, -0.28f), new(1f, -0.42f), new(0.55f, -0.34f)];
@@ -108,11 +105,10 @@ sealed unsafe partial class SnakePainter : IDisposable
 
         Dye(snake.Skin, snake.Age);
         Wear(snake.Cloud, snake.Fresh);
-        _above = snake.Above;
-        for (int i = 0; i < _snakeShape.Length; i++) _snakeShape[i] = _above ? Vector3.Lerp(AboveYoung[i], AboveOld[i], _age) : Vector3.Lerp(SnakeYoung[i], SnakeOld[i], _age);
+        for (int i = 0; i < _snakeShape.Length; i++) _snakeShape[i] = Vector3.Lerp(SnakeYoung[i], SnakeOld[i], _age);
         _scale = snake.BodyScale;
         _edge = Math.Max(_scale, 0.75f * snake.Scale);
-        _halo = _above ? 0 : Halo * snake.Scale;
+        _halo = Halo * snake.Scale;
         _spacing = snake.Spacing;
         _headRadius = snake.Radius * snake.HeadScale;
         snake.Rolls.CopyTo(_roll);
@@ -235,7 +231,7 @@ sealed unsafe partial class SnakePainter : IDisposable
             Release(canvas, false);
         }
         count = 0;
-        for (int i = Points - 2; i >= (_front ? Front : 0); i--) if (!Behind(i) && !(_above && Beyond(i, w, h))) _pieces[count++] = Measure(i, false);
+        for (int i = Points - 2; i >= (_front ? Front : 0); i--) if (!Behind(i)) _pieces[count++] = Measure(i, false);
         Stamp(canvas, w, h, count, false);
         Resolve(canvas);
         if (plain) _kept = still;
@@ -245,14 +241,6 @@ sealed unsafe partial class SnakePainter : IDisposable
             for (int y = 0; y < h; y++) new Span<uint>(canvas.Pixels + y * canvas.Stride, w).CopyTo(_body.AsSpan(y * w));
         }
         Finish(canvas, snake, hidden);
-    }
-
-    /// <summary>Khúc thân nằm hẳn ngoài khung; trong đấu trường mỗi khung chỉ là một dải của màn hình nên rất nhiều khúc như vậy.</summary>
-    bool Beyond(int i, int w, int h)
-    {
-        Vector2 a = _p[i], b = _p[i + 1];
-        float reach = Math.Max(_radius[i], _radius[i + 1]) + 2;
-        return Math.Max(a.X, b.X) + reach < 0 || Math.Min(a.X, b.X) - reach > w || Math.Max(a.Y, b.Y) + reach < 0 || Math.Min(a.Y, b.Y) - reach > h;
     }
 
     void Finish(Canvas canvas, Snake snake, bool hidden)
@@ -737,13 +725,6 @@ sealed unsafe partial class SnakePainter : IDisposable
             return;
         }
         g.RotateTransform(MathF.Atan2(_facing.Y, _facing.X) * 180 / MathF.PI);
-        if (_above)
-        {
-            g.ScaleTransform(_headRadius, _headRadius); // +X là phía mũi, +Y là bên phải của nó
-            AboveFace(g, snake.Time, snake.Dizzy);
-            g.Restore(saved);
-            return;
-        }
         g.ScaleTransform(_headRadius * Tipped, _headRadius * Flip); // +X là phía mũi, +Y là phía lưng, đơn vị là bán kính đầu
 
         if (Husk)
@@ -877,19 +858,10 @@ sealed unsafe partial class SnakePainter : IDisposable
     {
         float lick = Lick(time);
         if (lick <= 0) return;
-        const int Steps = 16;
-        const float Fork = 0.9f;
-        float length = (1.95f + 0.35f * _age) * lick, open = lick * lick, pixel = 1 / _headRadius;
+        const int Steps = TongueSteps;
+        float open = lick * lick, pixel = 1 / _headRadius;
         Span<Vector2> spine = stackalloc Vector2[Steps + 1];
-        spine[0] = new Vector2(x, y);
-        for (int i = 1; i <= Steps; i++)
-        {
-            float s = (i - 0.5f) / Steps * lick; // phần còn trong miệng thì thẳng
-            float angle = -0.12f + 0.95f * s * MathF.Sin(time * 21 - s * 1.5f);
-            var p = spine[i - 1] + new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * (length / Steps);
-            if (low && p.Y < -0.8f) p.Y = -0.8f + (p.Y + 0.8f) * 0.15f; // chạm mặt đất thì lướt trên đó
-            spine[i] = p;
-        }
+        float length = TongueSpine(spine, time, x, y, low);
 
         using var path = new GraphicsPath(FillMode.Winding);
         var edge = new PointF[2 * (Steps + 1)];
@@ -897,11 +869,9 @@ sealed unsafe partial class SnakePainter : IDisposable
         {
             for (int i = 0; i <= Steps; i++)
             {
+                var (at, half, _) = TongueEdge(spine, i, side, length, open, pixel);
                 var along = Vector2.Normalize(spine[Math.Min(i + 1, Steps)] - spine[Math.Max(i - 1, 0)]);
                 var up = new Vector2(-along.Y, along.X);
-                float fork = Clamp01(1 - length * (Steps - i) / Steps / Fork); // 0 ở chỗ bắt đầu chẻ, 1 ở chót
-                float half = Math.Max(0.1f - 0.075f * fork, (0.6f - 0.25f * fork) * pixel);
-                var at = spine[i] + up * (side * Fork * open * (0.1f * fork + 0.3f * fork * fork));
                 edge[i] = new PointF(at.X + up.X * half, at.Y + up.Y * half);
                 edge[^(i + 1)] = new PointF(at.X - up.X * half, at.Y - up.Y * half);
             }
@@ -909,6 +879,34 @@ sealed unsafe partial class SnakePainter : IDisposable
         }
         using var red = new LinearGradientBrush(new PointF(x - 0.1f, 0), new PointF(x + 2.6f, 0), Color.FromArgb(206, 44, 58), Color.FromArgb(96, 12, 30));
         g.FillPath(red, path);
+    }
+
+    const int TongueSteps = 16;
+
+    /// <summary>Đường giữa của lưỡi lúc này; trả về lưỡi thò ra dài bao nhiêu.</summary>
+    float TongueSpine(Span<Vector2> spine, float time, float x, float y, bool low)
+    {
+        float lick = Lick(time), length = (1.95f + 0.35f * _age) * lick;
+        spine[0] = new Vector2(x, y);
+        for (int i = 1; i <= TongueSteps; i++)
+        {
+            float s = (i - 0.5f) / TongueSteps * lick; // phần còn trong miệng thì thẳng
+            float angle = -0.12f + 0.95f * s * MathF.Sin(time * 21 - s * 1.5f);
+            var p = spine[i - 1] + new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * (length / TongueSteps);
+            if (low && p.Y < -0.8f) p.Y = -0.8f + (p.Y + 0.8f) * 0.15f; // chạm mặt đất thì lướt trên đó
+            spine[i] = p;
+        }
+        return length;
+    }
+
+    /// <summary>Chỗ giữa một nhánh lưỡi, nửa bề dày ở đó, và đã chẻ ra tới đâu: 0 ở chỗ bắt đầu chẻ, 1 ở chót.</summary>
+    static (Vector2 At, float Half, float Fork) TongueEdge(ReadOnlySpan<Vector2> spine, int i, int side, float length, float open, float pixel)
+    {
+        const float Split = 0.9f;
+        var along = Vector2.Normalize(spine[Math.Min(i + 1, TongueSteps)] - spine[Math.Max(i - 1, 0)]);
+        var up = new Vector2(-along.Y, along.X);
+        float fork = Clamp01(1 - length * (TongueSteps - i) / TongueSteps / Split);
+        return (spine[i] + up * (side * Split * open * (0.1f * fork + 0.3f * fork * fork)), Math.Max(0.1f - 0.075f * fork, (0.6f - 0.25f * fork) * pixel), fork);
     }
 
     void SnakeFaceDetails(Graphics g, float time, bool scared, bool asleep, float gape, bool dizzy, bool low)
@@ -1004,24 +1002,6 @@ sealed unsafe partial class SnakePainter : IDisposable
                 if (_age < 0.6f) Oval(g, Color.White, x + eye * 0.25f, y - eye * 0.35f, eye * 0.2f, eye * 0.2f);
             }
             if (_age > 0.25f) Line(g, Ink, 0.16f * _age, side * 0.34f, y - eye * 0.7f, side * 0.98f, y - eye - 0.2f); // gờ xương trên mắt
-        }
-    }
-
-    /// <summary>Mặt rắn nhìn từ trên xuống: hai mắt nằm sát hai bên, gờ xương chụm về phía mõm, lưỡi thè thẳng ra trước.</summary>
-    void AboveFace(Graphics g, float time, bool hurt)
-    {
-        float nose = _snakeShape[0].X, k = nose / AboveOld[0].X, eye = 0.36f - 0.1f * _age, x = 0.92f * k;
-        if (!hurt) Tongue(g, time, nose + _snakeShape[0].Y - 0.15f, 0, false);
-        foreach (int side in (ReadOnlySpan<int>)[-1, 1])
-        {
-            float y = side * (Profile(_snakeShape, x).Y - eye * 0.62f);
-            Oval(g, Ink, nose + 0.12f, side * 0.2f, 0.09f, 0.06f); // lỗ mũi
-            if (hurt) { DizzyEye(g, x, y, eye * 1.15f, time); continue; }
-            Oval(g, Pupil, x, y, eye + 0.07f, eye + 0.07f);
-            Oval(g, Amber, x, y, eye, eye);
-            Oval(g, Pupil, x + eye * 0.12f, y + side * eye * 0.1f, eye * (0.72f + 0.12f * _age), eye * (0.6f - 0.3f * _age));
-            if (_age < 0.6f) Oval(g, Color.White, x + eye * 0.35f, y - eye * 0.3f, eye * 0.2f, eye * 0.2f);
-            if (_age > 0.25f) Line(g, Ink, 0.16f * _age, x - eye * 1.3f, y - side * (eye * 0.95f + 0.04f), x + eye * 1.4f, y - side * eye * 0.55f); // gờ xương trên mắt
         }
     }
 
