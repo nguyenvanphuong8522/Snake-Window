@@ -267,7 +267,7 @@ sealed unsafe partial class PetWindow
     /// <summary>Cho con vật lớn tới mức này, 0..1.</summary>
     public void Mature(double grown)
     {
-        (State.Meals, State.Bonus) = (0, 0);
+        (State.Meals, State.Bonus, State.Arena) = (0, 0, 0);
         State.Hours = -Math.Log(1 - Math.Clamp(grown, 0, 0.99)) * Config.GrowHours;
         Refit();
     }

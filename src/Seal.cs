@@ -17,7 +17,8 @@ static class Seal
     static string Place => AppContext.BaseDirectory.TrimEnd('\\', '/').ToLowerInvariant();
 
     static string Growth(IEnumerable<PetState> snakes) =>
-        string.Join(';', snakes.Select(s => string.Create(CultureInfo.InvariantCulture, $"{s.Hours:R}|{s.Meals}|{s.Bonus:R}")));
+        string.Join(';', snakes.Select(s => string.Create(CultureInfo.InvariantCulture, $"{s.Hours:R}|{s.Meals}|{s.Bonus:R}")
+            + (s.Arena == 0 ? "" : string.Create(CultureInfo.InvariantCulture, $"|{s.Arena:R}")))); // chưa vào sân thì viết như bản cũ, để chữ ký cũ vẫn đúng
 
     static string Sign(string growth) => Convert.ToHexString(HMACSHA256.HashData(Key, Encoding.UTF8.GetBytes(growth)));
 
@@ -51,6 +52,7 @@ static class Seal
                     Hours = double.Parse(part[0], CultureInfo.InvariantCulture),
                     Meals = int.Parse(part[1], CultureInfo.InvariantCulture),
                     Bonus = double.Parse(part[2], CultureInfo.InvariantCulture),
+                    Arena = part.Length > 3 ? double.Parse(part[3], CultureInfo.InvariantCulture) : 0,
                 });
             }
             return snakes;

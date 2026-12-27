@@ -96,22 +96,24 @@ test('lao nhanh được chừng hai giây rồi phải chờ hồi sức', () =
 });
 
 const key = n => n.toString(16).padStart(64, '0');
+/** Số ngẫu nhiên lần nào chạy cũng như nhau, để hai con không tình cờ được thả đâm vào nhau. */
+const steady = (n = 1) => () => (n = n * 16807 % 2147483647) / 2147483647;
 /** Một sân có đồng hồ giả. */
-function room(random) {
+function room(random, grown = 0) {
   let now = 1e12;
-  const r = new Room(async k => { const n = parseInt(k, 16); return n > 0 && n < 100 ? { id: 'n' + n, name: 'Rắn ' + n, size: 0 } : null; }, () => now, random);
+  const r = new Room(async k => { const n = parseInt(k, 16); return n > 0 && n < 100 ? { id: 'n' + n, name: 'Rắn ' + n, size: grown } : null; }, () => now, random);
   const join = async (n, more) => {
     const got = [], c = { got, open: true, all: t => got.filter(m => m.t === t), last: t => got.findLast(m => m.t === t) };
     const line = r.open({ send: d => got.push(typeof d === 'string' ? JSON.parse(d) : { t: 'shot', d }), close: () => { c.open = false; } });
     c.steer = (turn, dash = 0) => line.message(new Uint8Array([turn & 255, turn >> 8, dash, 9]));
     c.raw = d => line.message(d);
     c.drop = () => line.closed();
-    if (n !== undefined) await line.message(JSON.stringify({ t: 'hello', v: 1, key: key(n), color: 0x112233, pattern: 2, ...more }));
+    if (n !== undefined) await line.message(JSON.stringify({ t: 'hello', v: 2, key: key(n), color: 0x112233, pattern: 2, ...more }));
     return c;
   };
   const pass = (seconds, each) => { for (let i = 0; i < seconds * 20; i++) { now += 50; each?.(i); r.run(); } };
   const wiggle = (...cs) => i => { if (i % 40 === 0) for (const c of cs) if (c.open) c.steer(1000 + i % 4000); };
-  return { r, join, pass, wiggle };
+  return { r, join, pass, wiggle, skip: hours => { now += hours * 3600_000; } };
 }
 
 test('vào sân thì được thả ra và nhận ảnh chụp đều đặn', async () => {
@@ -136,7 +138,7 @@ test('khoá sai, chưa tham gia bảng, bản khác, tin bậy đều bị mời
   const { r, join } = room();
   assert.equal((await join(100)).last('bye').why, 'join');
   assert.equal((await join(1, { key: 'x' })).last('bye').why, 'broken');
-  assert.equal((await join(1, { v: 2 })).last('bye').why, 'version');
+  assert.equal((await join(1, { v: 1 })).last('bye').why, 'version');
   const c = await join(); await c.raw('{'); assert.equal(c.last('bye').why, 'broken');
   const d = await join(); d.steer(1); assert.equal(d.last('bye').why, 'broken');
   const e = await join(1); e.raw(new Uint8Array(3)); assert.equal(e.last('bye').why, 'broken');
@@ -167,7 +169,7 @@ test('chết thì chờ 30 giây, thoát ra vào lại cũng không nhanh hơn',
 });
 
 test('mất kết nối thì rắn còn trong sân 5 giây rồi mới biến', async () => {
-  const { r, join, pass, wiggle } = room(), a = await join(1), b = await join(2), s = r.people.get('n1').snake;
+  const { r, join, pass, wiggle } = room(steady()), a = await join(1), b = await join(2), s = r.people.get('n1').snake;
   a.drop();
   assert.equal(r.playing, 1);
   pass(4, wiggle(b)); assert.ok(s.alive);
@@ -214,7 +216,7 @@ test('nối thật qua WebSocket trên máy, có đếm người chơi', async t
   const enter = k => new Promise(done => {
     const ws = new WebSocket(`ws://127.0.0.1:${port}/arena`), got = [];
     ws.binaryType = 'arraybuffer';
-    ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', v: 1, key: key(k), color: null, pattern: 1 }));
+    ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', v: 2, key: key(k), color: null, pattern: 1 }));
     ws.onmessage = e => { got.push(typeof e.data === 'string' ? JSON.parse(e.data) : e.data); if (got.length === 8) done({ ws, got }); };
     ws.onclose = () => done({ ws, got });
   });
@@ -227,4 +229,72 @@ test('nối thật qua WebSocket trên máy, có đếm người chơi', async t
   ws.close();
   assert.equal((await enter(8)).got[0].why, 'join');
   assert.equal((await fetch(`http://127.0.0.1:${port}/arena`)).status, 404);
+});
+
+// ------------------------------------------------------------------ hạt, lớn lên, gầy đi
+
+const total = f => [...f.food.values()].reduce((n, b) => n + b.worth, 0);
+
+test('chết thì gầy đi và để lại hạt dọc thân, ít hơn số vừa mất', () => {
+  const f = new Field(steady()), a = put(f, 1, 0, 0, 0, 0.5), b = put(f, 2, -300, 250, -Math.PI / 2, 0.5), had = f.hours(b), size = b.size;
+  for (let i = 0; i < 60 && b.alive; i++) f.step();
+  assert.ok(!b.alive && a.alive && b.size < size);
+  assert.ok(Math.abs(b.arena + had * RULES.lose) < 1e-9);
+  assert.ok(f.food.size >= 8 && f.food.size <= 36);
+  assert.ok(total(f) <= had * RULES.lose * RULES.drop + 1e-9);
+  for (const x of f.food.values()) assert.ok(b.trail.some(p => Math.hypot(p.x - x.x, p.y - x.y) < b.r * 2 + 12));
+  run(f, RULES.rot + 1);
+  assert.equal(f.food.size, 0);
+});
+
+test('chết bao nhiêu lần cũng không tụt dưới tám phần mười số tự nuôi', () => {
+  const f = new Field(steady()), a = put(f, 1, 0, 0, 0, 0.3), own = a.base;
+  let last = a.size;
+  for (let i = 0; i < 100; i++) { f.fall(a); assert.ok(a.size <= last); last = a.size; }
+  assert.ok(Math.abs(f.hours(a) - own * RULES.keep) < 1e-6);
+  const young = put(f, 2, 0, 0, 0, 0); f.fall(young);
+  assert.equal(young.size, 1);
+});
+
+test('ăn hạt thì lớn, càng ăn trong ngày càng ít thấm, hôm sau lại như cũ', async () => {
+  const f = new Field(), a = put(f, 1, 0, 0, 0, 0), size = a.size, gains = [];
+  for (let i = 0; i < 6; i++) { const was = a.arena; f.feed(a, 5); gains.push(a.arena - was); }
+  for (let i = 1; i < 6; i++) assert.ok(gains[i] < gains[i - 1]);
+  assert.ok(a.size > size && Math.abs(a.arena - RULES.slow[0] * Math.log(1 + 30 / RULES.slow[0])) < 1e-9);
+  const { r, join, pass, wiggle, skip } = room(steady()), one = await join(1, { v: 2 }), s = r.people.get('n1').snake;
+  pass(0.1); r.field.feed(s, 8); pass(1, wiggle(one)); assert.equal(s.fed, 8);
+  one.drop(); skip(24); r.run(); assert.equal(s.fed, 0);
+});
+
+test('miệng quét qua hạt thì ăn được, xa thì không, và mỗi hạt chỉ một con ăn', () => {
+  const f = new Field(steady()), a = put(f, 1, 0, 0, 0), b = put(f, 2, 0, 900, 0);
+  const bit = (x, y) => { f.food.set(++f.last, { id: f.last, x, y, worth: 0.1, till: 99, of: 9 }); return f.last; };
+  const near = bit(100, 0), far = bit(100, 120);
+  run(f, 1);
+  assert.ok(!f.food.has(near) && f.food.has(far));
+  assert.deepEqual(f.eaten, [{ id: 1, food: near }]);
+  assert.ok(a.arena > 0 && b.arena === 0);
+});
+
+test('hai người rủ nhau chết qua chết lại thì cả hai cộng lại vẫn bé đi', () => {
+  const f = new Field(steady()), a = put(f, 1, 0, 0, 0, 0.4), b = put(f, 2, 0, 500, 0, 0.4), had = f.hours(a) + f.hours(b);
+  for (let i = 0; i < 6; i++) for (const [x, y] of [[a, b], [b, a]]) { f.food.clear(); x.far = x.length; f.fall(x); f.feed(y, total(f)); }
+  assert.ok(f.hours(a) + f.hours(b) < had);
+});
+
+test('vào sân thì thấy hạt, nhận cỡ mới của mọi người, và số được ghi lại khi ra', async () => {
+  const { r, join, pass, wiggle } = room(steady(), 0.4), saved = [];
+  r.save = (who, what) => saved.push([who, what.arena]);
+  const a = await join(1, { v: 2 }), old = await join(2), [s, o] = ['n1', 'n2'].map(n => r.people.get(n).snake);
+  assert.deepEqual(a.last('food').bits, []);
+  assert.equal(a.last('me').arena, 0);
+  const lost = r.field.hours(o) * RULES.lose;
+  r.field.fall(o); assert.ok(Math.abs(o.arena + lost) < 1e-9 && Math.abs(total(r.field) - lost * RULES.drop) < 1e-9);
+  pass(0.1); r.field.feed(s, 3); pass(1, wiggle(a, old));
+  assert.ok(a.last('food').bits.length >= 8 * 6);
+  assert.ok(a.last('me').arena > 2 && Math.abs(old.all('size').findLast(m => m.id === s.id).size - s.size) < 0.01);
+  assert.equal(saved.length, 0);
+  a.drop();
+  assert.deepEqual(saved, [['n1', s.arena]]);
+  const c = await join(3, { v: 2 }); assert.ok(c.last('food').bits.length % 6 === 0 && c.all('food').length === 1);
 });

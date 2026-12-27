@@ -271,6 +271,7 @@ sealed class ArenaWindow : Form
         var eye = _eye;
         var middle = new Vector2(w / 2f, h / 2f);
         painter.Begin(w, h, eye, _zoom, _client.Radius);
+        Crumbs(painter, middle);
         foreach (var f in _client.Fighters.Values.OrderBy(f => f == _client.Me).ThenBy(f => f.Size))
         {
             float fade = f.Alive ? 1 : 1 - (f.Gone - (f.Killed ? 0.5f : 0)) / 0.5f;
@@ -296,6 +297,27 @@ sealed class ArenaWindow : Form
             print.Picture.Dispose();
             _prints.Remove(key);
         }
+    }
+
+    /// <summary>Hạt nằm dưới mọi con rắn, màu của con đã để lại nó.</summary>
+    void Crumbs(ArenaPainter painter, Vector2 middle)
+    {
+        _shapes.Clear();
+        foreach (var c in _client.Food.Values)
+        {
+            var (spot, part) = _client.Where(c);
+            var at = (spot - _eye) * _zoom + middle;
+            float r = (3 + 12 * MathF.Sqrt(c.Worth)) * part * (1 + 0.1f * MathF.Sin(_time * 4 + c.Id)) * _zoom;
+            if (r < 0.3f || at.X < -4 * r || at.Y < -4 * r || at.X > 2 * middle.X + 4 * r || at.Y > 2 * middle.Y + 4 * r) continue;
+            int rgb = c.Color ?? SnakePainter.NaturalColor;
+            var color = Color.FromArgb(rgb >> 16 & 255, rgb >> 8 & 255, rgb & 255);
+            void Dot(Vector2 by, float size, Color tint) => _shapes.Add(new(at + by, new(size, 0), size, size, true, tint));
+            Dot(default, r * 1.8f, Color.FromArgb(60, color));
+            Dot(default, r, MainWindow.Mix(color, Color.Black, 0.3f));
+            Dot(default, r * 0.82f, MainWindow.Mix(color, Color.White, 0.25f));
+            Dot(new(-r * 0.25f, -r * 0.3f), r * 0.28f, Color.FromArgb(210, Color.White));
+        }
+        painter.Shapes(_shapes);
     }
 
     /// <summary>Hình vẽ sẵn mang tên key; lâu không dùng tới thì tự bỏ.</summary>
@@ -375,13 +397,16 @@ sealed class ArenaWindow : Form
             _shapes.Add(new(new(x, y), new(x + end, y), half + 3 * k, half + 3 * k, false, Sheet));
             _shapes.Add(new(new(x, y), new(x + end * Math.Clamp(_client.Power, 0, 1), y), half, half, false, _client.Dashing ? Sun : Leaf));
             painter.Shapes(_shapes);
-            if (_sinceEnter < 12) Say(painter, "Trỏ chuột để lái, giữ chuột để lao nhanh. Đâm đầu vào rắn khác là chết. F11: toàn màn hình.", _text, Ink, w / 2f, h - 62 * k, 1, true);
+            if (_client.Known) Say(painter, $"Dài {Growth.Metres(_client.Grown)}", _strong, Color.FromArgb(36, 110, 58), (w + wide) / 2 + 16 * k, h - 38 * k, 1);
+            if (_sinceEnter < 12) Say(painter, "Trỏ chuột để lái, giữ chuột để lao nhanh. Đâm đầu vào rắn khác là chết, ăn hạt nó để lại thì dài ra. F11: toàn màn hình.", _text, Ink, w / 2f, h - 62 * k, 1, true);
             else if (_client.Fighters.Values.Count(f => f.Alive) == 1) Say(painter, "Sân đang vắng, chỉ có mình bạn.", _text, Faint, w / 2f, h - 62 * k, 1, true);
         }
         else if (_sinceDeath > 0.7f || _client.KilledBy == null)
         {
             string title = _client.KilledBy is { } name ? $"Bạn đâm vào {name}" : _sinceDeath < 60 ? "Hai con đâm đầu nhau" : "Chờ hồi sinh";
-            Note(painter, w, h, title, $"Hồi sinh sau {Math.Max(1, (int)MathF.Ceiling(_client.Wait))} giây", false, 0.18f);
+            string back = $"Hồi sinh sau {Math.Max(1, (int)MathF.Ceiling(_client.Wait))} giây";
+            bool thin = _client.KilledBy != null || _sinceDeath < 60;
+            Note(painter, w, h, title, thin && Growth.Metres(_client.GrownBefore) != Growth.Metres(_client.Grown) && _client.Grown < _client.GrownBefore ? $"Bé đi, từ {Growth.Metres(_client.GrownBefore)} còn {Growth.Metres(_client.Grown)}  ·  {back}" : back, false, 0.18f);
         }
     }
 

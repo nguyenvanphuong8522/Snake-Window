@@ -89,7 +89,28 @@ sealed class Fighter
     public double EndsAt = double.PositiveInfinity; // nhịp mà nó chết; diễn trễ nên phải đợi tới đúng nhịp
     public readonly Snake Body;
 
-    public Fighter(float size) { Size = size; Body = Snake.Seen((size - 1) / 4); }
+    public Fighter(float size) { Body = Snake.Seen((size - 1) / 4); Resize(size, true); }
+
+    /// <summary>Cỡ mà máy chủ nói; Size đuổi theo dần để không phình ra đột ngột.</summary>
+    public float WantSize { get; private set; } = 1;
+
+    public void Resize(float size, bool now = false)
+    {
+        WantSize = size;
+        if (now) Fit(size);
+    }
+
+    public void Swell(float dt)
+    {
+        if (Size != WantSize) Fit(Math.Abs(WantSize - Size) < 0.002f ? WantSize : Size + (WantSize - Size) * (1 - MathF.Exp(-dt * 5)));
+    }
+
+    void Fit(float size)
+    {
+        Size = size;
+        Trail.Length = Snake.PlainSpacing * (Snake.Count - 1) * size;
+        Body.Ripen((size - 1) / 4);
+    }
 
     public readonly record struct Shot(double Tick, Vector2 At, float Angle, bool Dash, bool Shield);
 
@@ -138,6 +159,19 @@ sealed class Fighter
     public static float Turn(float angle) => MathF.IEEERemainder(angle, MathF.Tau);
 }
 
+/// <summary>Một hạt do rắn chết để lại.</summary>
+sealed class Crumb
+{
+    public required int Id;
+    public Vector2 At;
+    public float Worth, Left, Age;  // đáng mấy giờ nuôi, còn mấy giây thì tan, đã thấy được mấy giây
+    public int? Color;
+    public Fighter? By;             // con đang ăn nó
+    public bool Sure;               // máy chủ đã nói vậy, chứ không phải mình đoán
+    public float Pull;              // bị hút vào miệng được mấy giây
+    public float Spared;            // đoán hụt thì mấy giây nữa mới đoán lại
+}
+
 /// <summary>
 /// Đầu dây bên phía người chơi. Máy chủ quyết định ai ở đâu và ai chết; ở đây chỉ gửi hướng đi, và diễn lại những gì nhận được cho mượt.
 /// Rắn của mình đi ngay theo tay rồi chỉnh dần theo máy chủ, để không thấy trễ; rắn khác diễn trễ một chút cho khỏi giật.
@@ -164,6 +198,13 @@ sealed class ArenaClient(string key, int? color, Pattern pattern, Task first) : 
     /// <summary>Tin vắn: ai hạ ai. Mine là tin có mình trong đó.</summary>
     public event Action<string, bool>? News;
     public event Action? Died;
+    /// <summary>Tổng số giờ nuôi mà đấu trường đã cho (hay lấy, số âm) con rắn này.</summary>
+    public event Action<double>? Raised;
+    public Dictionary<int, Crumb> Food { get; } = [];
+    /// <summary>Lớn được bao nhiêu, 0..1, như trong cửa sổ chính; và trước lần chết vừa rồi là bao nhiêu.</summary>
+    public double Grown { get; private set; }
+    public bool Known { get; private set; } // máy chủ đã nói Grown chưa
+    public double GrownBefore { get; private set; }
 
     Rules _rules = new(20, 2, 190, 1.9f, 2, 6, 0.25f, [14, 11], 30);
     int _id = -1;
@@ -204,7 +245,7 @@ sealed class ArenaClient(string key, int? color, Pattern pattern, Task first) : 
             hurry.CancelAfter(12_000);
             await Task.WhenAny(first, Task.Delay(5_000, hurry.Token)); // điểm mới nhất phải tới trước mình
             await socket.ConnectAsync(Cloud.Arena!, hurry.Token);
-            byte[] hello = JsonSerializer.SerializeToUtf8Bytes(new { t = "hello", v = 1, key, color, pattern = (int)pattern });
+            byte[] hello = JsonSerializer.SerializeToUtf8Bytes(new { t = "hello", v = 2, key, color, pattern = (int)pattern });
             await socket.SendAsync(hello, WebSocketMessageType.Text, true, hurry.Token);
             var buffer = new byte[16 * 1024];
             int got = 0;
@@ -276,6 +317,7 @@ sealed class ArenaClient(string key, int? color, Pattern pattern, Task first) : 
                 _wantRadius = m.GetProperty("radius").GetSingle();
                 if (State == Stage.Joining) Radius = _wantRadius;
                 Fighters.Clear();
+                Food.Clear();
                 (State, _tries, _base, _played, _shotTick) = (Stage.Playing, 0, double.NaN, double.NegativeInfinity, 0);
                 Wait = 0;
                 _alive = false;
@@ -285,12 +327,12 @@ sealed class ArenaClient(string key, int? color, Pattern pattern, Task first) : 
             {
                 int id = Id();
                 float size = m.GetProperty("size").GetSingle();
-                if (!Fighters.TryGetValue(id, out var f) || f.Size != size) Fighters[id] = f = new Fighter(size) { Id = id };
+                if (!Fighters.TryGetValue(id, out var f)) Fighters[id] = f = new Fighter(size) { Id = id };
+                else f.Resize(size, true);
                 f.Name = m.GetProperty("name").GetString() ?? "";
                 f.Color = m.GetProperty("color") is { ValueKind: JsonValueKind.Number } c ? c.GetInt32() : null;
                 f.Pattern = (Pattern)Math.Clamp(m.GetProperty("pattern").GetInt32(), 0, (int)Pattern.Plain);
                 f.Score = m.GetProperty("score").GetInt32();
-                f.Trail.Length = Snake.PlainSpacing * (Snake.Count - 1) * size;
                 f.Alive = m.GetProperty("alive").GetBoolean();
                 var trail = m.GetProperty("trail");
                 if (f.Alive && trail.GetArrayLength() >= 2)
@@ -307,6 +349,34 @@ sealed class ArenaClient(string key, int? color, Pattern pattern, Task first) : 
                 f.Appear(new Vector2(m.GetProperty("x").GetSingle(), m.GetProperty("y").GetSingle()), m.GetProperty("angle").GetSingle());
                 if (f.Id == _id) Begin(f.Head, f.Angle);
                 break;
+            case "size" when Fighters.TryGetValue(Id(), out var f):
+                f.Resize(m.GetProperty("size").GetSingle(), !f.Alive);
+                break;
+            case "me":
+                (GrownBefore, Grown, Known) = (Known ? Grown : 0, m.GetProperty("grown").GetDouble(), true);
+                Raised?.Invoke(m.GetProperty("arena").GetDouble());
+                break;
+            case "food":
+            {
+                var bits = m.GetProperty("bits");
+                for (int i = 0; i + 5 < bits.GetArrayLength(); i += 6)
+                {
+                    int id = bits[i].GetInt32(), of = bits[i + 5].GetInt32();
+                    Food[id] = new Crumb
+                    {
+                        Id = id, At = new Vector2(bits[i + 1].GetSingle(), bits[i + 2].GetSingle()), Left = bits[i + 3].GetSingle(), Worth = bits[i + 4].GetSingle() / 1000,
+                        Color = Fighters.GetValueOrDefault(of)?.Color, Age = -0.35f * (id % 7) / 7, // không hiện ra cùng một lúc
+                    };
+                }
+                break;
+            }
+            case "eat":
+            {
+                var bits = m.GetProperty("bits");
+                for (int i = 0; i + 1 < bits.GetArrayLength(); i += 2)
+                    if (Food.TryGetValue(bits[i + 1].GetInt32(), out var c)) (c.By, c.Sure, c.Left) = (Fighters.GetValueOrDefault(bits[i].GetInt32()), true, Math.Max(c.Left, 1));
+                break;
+            }
             case "wait":
                 Wait = m.GetProperty("for").GetSingle();
                 break;
@@ -474,6 +544,32 @@ sealed class ArenaClient(string key, int? color, Pattern pattern, Task first) : 
         for (int i = 0; i < _past.Count; i++) _past[i] = _past[i] with { At = _past[i].At + move, Angle = _past[i].Angle + turn, Power = _past[i].Power + power };
     }
 
+    const float Gulp = 0.16f; // hạt bay vào miệng trong chừng này giây
+
+    /// <summary>Hạt chạm miệng mình thì cho bay vào ngay, không đợi máy chủ; đoán hụt thì trả hạt lại chỗ cũ.</summary>
+    void Graze(float dt)
+    {
+        var mouth = _at + Fighter.Way(_angle) * (Snake.PlainRadius * (Me?.Size ?? 1));
+        float reach = Snake.PlainRadius * (Me?.Size ?? 1) * 1.4f + 10;
+        foreach (var c in Food.Values)
+        {
+            c.Age += dt;
+            c.Left -= dt;
+            c.Spared -= dt;
+            if (c.By != null) c.Pull += dt;
+            else if (_alive && c.Spared <= 0 && Vector2.DistanceSquared(c.At, mouth) < reach * reach) c.By = Me;
+            if (!c.Sure && c.Pull > 0.7f) (c.By, c.Pull, c.Spared) = (null, 0, 1);
+            if (c.Left <= 0 || c.Sure && (c.By == null || c.Pull > Gulp)) Food.Remove(c.Id);
+        }
+    }
+
+    /// <summary>Hạt đang ở đâu và còn to mấy phần.</summary>
+    public (Vector2 At, float Part) Where(Crumb c)
+    {
+        float t = Math.Clamp(c.Pull / Gulp, 0, 1), up = Math.Clamp(c.Age / 0.3f, 0, 1) * Math.Clamp(c.Left / 3, 0, 1);
+        return c.By is { } f ? (Vector2.Lerp(c.At, f.Head + Fighter.Way(f.Angle) * (Snake.PlainRadius * f.Size), t * t), up * (1 - t)) : (c.At, up);
+    }
+
     /// <summary>Chỉ gửi khi có gì mới, nhiều nhất mười lần mỗi giây; lâu không đổi thì vẫn báo là còn đây.</summary>
     void Send(float want, bool boost)
     {
@@ -518,19 +614,22 @@ sealed class ArenaClient(string key, int? color, Pattern pattern, Task first) : 
         foreach (var f in Fighters.Values)
         {
             f.Born += dt;
+            f.Swell(dt);
             if (!f.Alive) { f.Gone += dt; if (f.Id != _id) continue; }
             f.Play(_played, _rules.Speed, _rules.Rate);
             if (f.Id == _id) continue;
             if (_played >= f.EndsAt) (f.Alive, f.Gone) = (false, 0);
             f.Grown = f.Trail.Lay(f.Head, f.Body.Lie, Snake.PlainSpacing * f.Size) / f.Trail.Length;
         }
-        if (Me is not { } me) return;
+        if (Me is not { } me) { Graze(dt); return; }
         if (_alive)
         {
             Creep(Math.Min(dt, 0.1f), now - dt, want, boost);
             Mend(dt);
             (me.Head, me.Angle) = (_at, _angle);
         }
+        _mine.Length = me.Trail.Length;
         if (!_mine.Empty) me.Grown = _mine.Lay(_alive ? _at : me.Head, me.Body.Lie, Snake.PlainSpacing * me.Size) / _mine.Length;
+        Graze(dt);
     }
 }

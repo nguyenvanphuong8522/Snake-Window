@@ -1,7 +1,7 @@
 // node --test server/test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import worker from './worker.js';
+import worker, { findPlayer, keepArena } from './worker.js';
 import { openDb } from './local.mjs';
 
 const key = n => n.toString(16).padStart(64, '0');
@@ -25,7 +25,27 @@ test('điểm thật đi qua nguyên vẹn', async t => {
   assert.equal((await score(1, { hours: 5.5, meals: 12, size: 0.06 })).me.hours, 5.5);
   pass(10);
   const { me } = await score(1, { hours: 15.4, meals: 30, size: 0.16 });
-  assert.deepEqual(me, { name: 'Rắn 1', hours: 15.4, meals: 30, size: 0.16 });
+  assert.deepEqual(me, { name: 'Rắn 1', hours: 15.4, meals: 30, size: 0.16, arena: 0 });
+});
+
+test('phần đấu trường cho hay lấy: giữ riêng, cộng vào cỡ trên bảng, rời bảng cũng không xoá được phần đã mất', async t => {
+  clock(t);
+  const { env, send, score } = world(), H = size => -100 * Math.log(1 - size), near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, `${a} ${b}`);
+  await score(1, { hours: 20, size: 0.18 });
+  const { id } = await findPlayer(env.DB, key(1));
+  await keepArena(env.DB, id, { arena: -3, fed: 2, day: 7 });
+  assert.deepEqual(await findPlayer(env.DB, key(1)), { id, name: 'Rắn 1', size: 0.18, arena: -3, fed: 2, day: 7 });
+  const { me, top } = await score(1, { hours: 20, size: 0.18, view: true, arena: 50 }); // có dòng rồi thì không nghe máy người chơi nữa
+  assert.equal(me.arena, -3);
+  near(H(me.size), H(0.18) - 3);
+  near(top[0].size, me.size);
+  assert.equal(top[0].arena, undefined);
+  await send('/leave', { key: key(1) });
+  await keepArena(env.DB, id, { arena: 9, fed: 0, day: 0 });
+  assert.equal(await findPlayer(env.DB, key(1)), null);
+  assert.equal((await score(1, { arena: -3 })).me.arena, -3);
+  assert.equal((await score(2, { arena: 1e6 })).me.arena, 30);
+  assert.equal((await score(3, { arena: 'x' })).me.arena, 0);
 });
 
 test('khai khống giờ chỉ được tính theo thời gian thật', async t => {

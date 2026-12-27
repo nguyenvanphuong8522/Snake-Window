@@ -6,13 +6,13 @@ using System.Text.RegularExpressions;
 namespace SnakePet;
 
 /// <summary>Con rắn như được cất trong tài khoản.</summary>
-sealed record SavedSnake(double Hours, int Meals, double Bonus, int? Color, string Pattern, string? RankKey, string? RankName)
+sealed record SavedSnake(double Hours, int Meals, double Bonus, int? Color, string Pattern, string? RankKey, string? RankName, double Arena = 0)
 {
-    public static SavedSnake Of(PetState s, string? rankKey, string? rankName) => new(s.Hours, s.Meals, s.Bonus, s.SnakeColor, s.Pattern.ToString(), rankKey, rankName);
+    public static SavedSnake Of(PetState s, string? rankKey, string? rankName) => new(s.Hours, s.Meals, s.Bonus, s.SnakeColor, s.Pattern.ToString(), rankKey, rankName, Math.Round(s.Arena, 5));
 
     public PetState ToState()
     {
-        var state = new PetState { Hours = Hours, Meals = Meals, Bonus = Bonus, SnakeColor = Color, Pattern = Enum.TryParse<Pattern>(Pattern, out var p) ? p : default };
+        var state = new PetState { Hours = Hours, Meals = Meals, Bonus = Bonus, Arena = Arena, SnakeColor = Color, Pattern = Enum.TryParse<Pattern>(Pattern, out var p) ? p : default };
         if (!state.Valid) return new PetState();
         // Tài khoản không ghi lần lột da gần nhất: coi như đã lột ở mốc vừa qua, để sang máy khác nó không lột lại ngay.
         double step = Config.ShedEvery / 100.0;

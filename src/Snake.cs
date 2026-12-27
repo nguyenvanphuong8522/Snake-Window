@@ -160,7 +160,7 @@ public sealed partial class Snake
         for (int i = 0; i < Count; i++) _along[i] = i * _spacing;
     }
 
-    /// <summary>Đặt kích thước cần đạt tới; thân sẽ lớn dần lên trong lúc bò.</summary>
+    /// <summary>Đặt kích thước cần đạt tới; thân sẽ lớn dần lên, hoặc gầy dần đi, trong lúc bò.</summary>
     public void Grow(float size, float age)
     {
         _wantSize = size;
@@ -169,8 +169,8 @@ public sealed partial class Snake
 
     void ApplyGrowth()
     {
-        if (_wantSize < _size * 1.001f || Mode is Mode.Leaping or Mode.Eating || _coiling || Molt is Molt.Rub or Molt.Out) return; // đang cuộn thì đợi dậy rồi lớn
-        float want = _wantSize, next = Math.Min(want, _size * 1.002f);
+        if (Math.Abs(_wantSize - _size) < _size * 0.001f || Mode is Mode.Leaping or Mode.Eating || _coiling || Molt is Molt.Rub or Molt.Out) return; // đang cuộn thì đợi dậy rồi lớn
+        float want = _wantSize, next = Math.Clamp(want, _size * 0.998f, _size * 1.002f); // bé lại là vì chết trong đấu trường
         if (Mode == Mode.Crawling)
         {
             // Đợi cả thân đã bám và vệt bò phía sau còn đủ dài cho cái đuôi mới.

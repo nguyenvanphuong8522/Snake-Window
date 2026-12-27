@@ -23,14 +23,75 @@ static class Release
             using var request = new HttpRequestMessage(HttpMethod.Head, Home);
             using var answer = await web.SendAsync(request);
             string tag = answer.Headers.Location?.OriginalString.Split('/')[^1] ?? "";
-            return tag.StartsWith('v') && Version.TryParse(tag[1..], out var latest) && latest > typeof(Release).Assembly.GetName().Version ? latest : null;
+            if (tag.StartsWith('v') && Version.TryParse(tag[1..], out var latest) && latest.Build >= 0 && latest > typeof(Release).Assembly.GetName().Version) return latest;
+            Tidy();
+            return null;
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { return null; }
 #endif
     }
 
+    public enum Trouble { None, Network, Missing, Install }
+
+    static string Folder => Path.Combine(Path.GetTempPath(), "NuoiRan-CapNhat");
+
+    /// <summary>
+    /// Tải bộ cài của đúng bản latest về thư mục tạm. Missing là trên mạng không có, hoặc có mà không phải bản đó:
+    /// bắt người chơi cập nhật lúc này thì họ không có cách nào làm được.
+    /// </summary>
+    public static Task<(string? File, Trouble Error)> Fetch(Version latest, IProgress<float> progress) => Task.Run(async () =>
+    {
+        string file = Path.Combine(Folder, "Snake-Setup.exe");
+        try
+        {
+            Directory.CreateDirectory(Folder);
+            using var web = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
+            using var stall = new CancellationTokenSource(TimeSpan.FromSeconds(30)); // im lặng 30 giây thì coi như đứt
+            using var answer = await web.GetAsync($"{Home[..^"latest".Length]}download/v{latest}/Snake-Setup.exe", HttpCompletionOption.ResponseHeadersRead, stall.Token);
+            if (answer.StatusCode is System.Net.HttpStatusCode.NotFound) return (null, Trouble.Missing);
+            answer.EnsureSuccessStatusCode();
+            long all = answer.Content.Headers.ContentLength ?? 0, got = 0;
+            using (var from = await answer.Content.ReadAsStreamAsync(stall.Token))
+            using (var to = File.Create(file))
+            {
+                var part = new byte[1 << 17];
+                int told = -1;
+                for (int n; (n = await from.ReadAsync(part, stall.Token)) > 0;)
+                {
+                    stall.CancelAfter(TimeSpan.FromSeconds(30));
+                    to.Write(part, 0, n);
+                    got += n;
+                    if (all > 0 && (int)(got * 100 / all) is var now && now != told) progress.Report((told = now) / 100f);
+                }
+            }
+            if (all > 0 && got != all) return (null, Trouble.Network);
+            var real = FileVersionInfo.GetVersionInfo(file);
+            bool right = (real.FileMajorPart, real.FileMinorPart, real.FileBuildPart) == (latest.Major, latest.Minor, latest.Build);
+            return right ? (file, Trouble.None) : ((string?)null, Trouble.Missing);
+        }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or IOException or UnauthorizedAccessException) { return (null, Trouble.Network); }
+    });
+
+    /// <summary>Chạy bộ cài mà không hiện cửa sổ: nó đóng con rắn, thay file rồi mở lại. Trả về nghĩa là chưa cài được.</summary>
+    public static async Task Install(string file)
+    {
+        try
+        {
+            using var setup = Process.Start(new ProcessStartInfo(file, "/silent") { UseShellExecute = false, WorkingDirectory = Path.GetTempPath() });
+            if (setup != null) await setup.WaitForExitAsync();
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or FileNotFoundException) { }
+    }
+
+    /// <summary>Đang là bản mới nhất thì bộ cài tải lần trước không còn việc gì.</summary>
+    static void Tidy()
+    {
+        try { File.Delete(Path.Combine(Folder, "Snake-Setup.exe")); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
     /// <summary>Mở trình duyệt để tải bộ cài mới nhất. Không mở được thì trả về false.</summary>
-    public static bool Download()
+    public static bool Browse()
     {
         try
         {

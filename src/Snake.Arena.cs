@@ -16,6 +16,9 @@ sealed partial class Snake
 
     public static Snake Seen(float age) => new(1, default, Skin.Snake, 1, 0) { Above = true, Mode = Mode.Crawling, Age = age };
 
+    /// <summary>Vừa ăn thêm hay vừa gầy đi: mặt mũi cũng già trẻ theo.</summary>
+    public void Ripen(float age) => Age = age;
+
     /// <summary>Đặt cả con vào dáng mới. Phải chép đủ Count đốt vào Lie trước; bulk là cỡ rắn nhân mức phóng to.</summary>
     public void Lay(float bulk, float time, bool hurt)
     {

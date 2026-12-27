@@ -17,7 +17,7 @@ sealed class MainWindow : Form
     Panel? _page;                 // bảng xếp hạng hoặc trang tài khoản đang mở
     readonly Scene _scene;
     readonly RestSwitch _rest;
-    readonly Pill _more, _skins, _arena, _ranks, _account, _sheds, _fresh;
+    readonly Pill _more, _skins, _arena, _ranks, _account, _sheds;
     readonly Speaker _sound;
     readonly Tick _desk;
     readonly Label _ageTitle, _age, _mealsTitle, _meals, _grownTitle, _grown, _color, _pattern, _hint;
@@ -54,7 +54,7 @@ sealed class MainWindow : Form
         _home.Controls.Add(_scene);
         (_ageTitle, _age) = (AddLabel("Đã nuôi", Faint), AddLabel("", Ink));
         (_mealsTitle, _meals) = (AddLabel("Đã ăn", Faint), AddLabel("", Ink));
-        (_grownTitle, _grown) = (AddLabel("Lớn được", Faint), AddLabel("", Ink));
+        (_grownTitle, _grown) = (AddLabel("Dài", Faint), AddLabel("", Ink));
         _rest = new RestSwitch(_scene);
         _rest.Click += (_, _) => { _keeper.ToggleRest(); Reload(); };
         _scene.Controls.Add(_rest);
@@ -62,7 +62,7 @@ sealed class MainWindow : Form
         _arena.Fill = Leaf;
         _arena.ForeColor = Color.White;
         _arena.Swords = true;
-        _tips.SetToolTip(_arena, "Đưa rắn vào sân chung với rắn của mọi người.\nĐâm đầu vào rắn khác là chết, 30 giây sau hồi sinh. Rắn đang nuôi không sao cả.");
+        _tips.SetToolTip(_arena, "Đưa rắn vào sân chung với rắn của mọi người.\nĐâm đầu vào rắn khác là chết, 30 giây sau hồi sinh.\nĂn hạt thì rắn đang nuôi lớn thêm, chết thì nó gầy đi một chút.");
         _color = AddLabel("Màu da", Faint);
         AddSwatch(null);
         foreach (int rgb in ColorWindow.Swatches.Skip(1)) AddSwatch(rgb);
@@ -81,9 +81,6 @@ sealed class MainWindow : Form
         _tips.SetToolTip(_desk, "Rắn nằm dưới mọi cửa sổ khác.\nThu nhỏ hết cửa sổ (Win + D) thì mới thấy.");
         _home.Controls.Add(_desk);
         _hint = AddLabel($"Kéo icon ngoài desktop vào con rắn để cho ăn.\nIcon càng to, rắn càng mau lớn.", Notice);
-        _fresh = AddPill("", Fetch); // có bản mới thì hiện lên, thế chỗ dòng chữ đỏ
-        _fresh.Fill = Color.FromArgb(255, 224, 150);
-        _fresh.Visible = false;
         _sound = new Speaker(_scene);
         _sound.Click += (_, _) => { _keeper.ToggleSound(); Reload(); };
         _scene.Controls.Add(_sound);
@@ -101,15 +98,13 @@ sealed class MainWindow : Form
         AskForNews();
     }
 
-    /// <summary>Có bản mới thì báo ngay trên màn hình chính. Chỉ hỏi lúc mở chương trình, không nhắc giữa chừng.</summary>
+    /// <summary>Có bản mới thì phải cập nhật rồi mới chơi tiếp. Chỉ hỏi lúc mở chương trình; không hỏi được, chẳng hạn mất mạng, thì cứ chơi.</summary>
     async void AskForNews()
     {
         if (await Release.Newer is not { } latest || IsDisposed) return;
-        _fresh.Text = $"Có bản mới {latest} · Bấm để tải";
-        (_fresh.Visible, _hint.Visible) = (true, false);
+        Open(new UpdatePage(_keeper, latest, _k), "Cập nhật"); // trước khi khoá, vì khoá rồi thì không đóng được trang đang mở
+        _keeper.Lock();
     }
-
-    void Fetch() => _fresh.Text = Release.Download() ? "Tải xong thì chạy Snake-Setup.exe để cập nhật" : "Không mở được trình duyệt, bấm để thử lại";
 
     Label AddLabel(string text, Color color)
     {
@@ -161,6 +156,7 @@ sealed class MainWindow : Form
         (_page as RankPage)?.Arrange(k);
         (_page as AccountPage)?.Arrange(k);
         (_page as SkinPage)?.Arrange(k);
+        (_page as UpdatePage)?.Arrange(k);
         _scene.Bounds = Box(0, 0, 360, 190);
         _scene.Scale_ = k;
         _sound.Bounds = Box(320, 12, 28, 28);
@@ -193,7 +189,6 @@ sealed class MainWindow : Form
 
         _hint.Bounds = Box(16, 431, 328, 36);
         _hint.Font = small;
-        _fresh.Bounds = Box(24, 432, 312, 34);
         _ranks.Bounds = Box(16, 474, 106, 36);
         _account.Bounds = Box(127, 474, 112, 36);
         _sheds.Bounds = Cloud.Available ? Box(244, 474, 100, 36) : Box(100, 474, 160, 36);
@@ -253,7 +248,7 @@ sealed class MainWindow : Form
         var time = TimeSpan.FromHours(state.Hours);
         Write(_age, time.TotalHours >= 1 ? $"{(int)time.TotalHours} giờ {time.Minutes}p" : $"{time.Minutes} phút");
         Write(_meals, $"{state.Meals} bữa");
-        Write(_grown, $"{grown * 100:0}%");
+        Write(_grown, Growth.Metres(grown));
         Write(_rest, _keeper.Chosen.Status);
         string nap = _keeper.Resting ? "Gọi dậy" : "Cho ngủ";
         if (_rest.AccessibleName != nap) _tips.SetToolTip(_rest, _rest.AccessibleName = nap);
@@ -328,7 +323,7 @@ sealed class MainWindow : Form
 
     public void ShowBoard(bool forArena = false)
     {
-        if (_page is RankPage) return;
+        if (_page is RankPage || _keeper.Locked) return;
         var board = new RankPage(_keeper, GoHome, _k, forArena);
         Open(board, "Bảng xếp hạng");
         board.Select();
@@ -337,7 +332,7 @@ sealed class MainWindow : Form
 
     public void ShowAccount()
     {
-        if (_page is AccountPage) return;
+        if (_page is AccountPage || _keeper.Locked) return;
         var account = new AccountPage(_keeper, GoHome, _k);
         Open(account, "Tài khoản");
         account.Open();
@@ -345,7 +340,7 @@ sealed class MainWindow : Form
 
     public void ShowSkins()
     {
-        if (_page is SkinPage) return;
+        if (_page is SkinPage || _keeper.Locked) return;
         var skins = new SkinPage(_keeper, GoHome, _k);
         Open(skins, "Da đã lột");
         skins.Select();
@@ -365,7 +360,7 @@ sealed class MainWindow : Form
     /// <summary>Đóng trang đang mở, quay về màn hình chính.</summary>
     public void GoHome()
     {
-        if (_page is not { } page) return;
+        if (_page is not { } page || _keeper.Locked) return;
         _page = null;
         _home.Visible = true;
         Text = Caption;
@@ -413,7 +408,12 @@ sealed class MainWindow : Form
 
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
-        if (e.CloseReason == CloseReason.UserClosing)
+        if (e.CloseReason == CloseReason.UserClosing && _keeper.Locked)
+        {
+            e.Cancel = true;
+            BeginInvoke(_keeper.Quit); // rắn đang ẩn, để chạy ngầm thì không ai thấy gì
+        }
+        else if (e.CloseReason == CloseReason.UserClosing)
         {
             e.Cancel = true;
             Hide();

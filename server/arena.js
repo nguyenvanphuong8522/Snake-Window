@@ -23,9 +23,23 @@ export const RULES = {
   idle: 180,         // không đụng vào chuột mấy giây thì mời ra
   silent: 15,        // không nghe thấy gì mấy giây thì coi như mất kết nối
   memory: 600,       // ra khỏi sân rồi thì còn nhớ điểm mấy giây
+
+  // Lớn lên và gầy đi. Mọi thứ tính bằng giờ nuôi như ngoài desktop: một icon cỡ vừa là 0,1 giờ.
+  grow: 100,         // khớp GrowHours trong Config.cs
+  lose: 0.04,        // chết thì mất chừng này phần
+  keep: 0.8,         // nhưng không bao giờ tụt dưới chừng này phần của số tự nuôi ngoài desktop
+  drop: 0.8,         // hạt để lại chứa chừng này phần của số vừa mất; ít hơn số mất nên rủ nhau chết qua chết lại không có lời
+  least: 0.2,        // con còn bé, không mất gì, vẫn để lại chừng này
+  slow: [5, 0.2],    // trong một ngày càng ăn càng ít thấm: ăn x giờ hạt thì lớn thêm k * ln(1 + x / k), với k là số đầu cộng số sau nhân số giờ tự nuôi
+  rot: 40,           // hạt nằm mấy giây rồi tan
+  heap: 500,         // cả sân nhiều nhất chừng này hạt
 };
 const RADIUS = 6.5, LENGTH = 360; // của con cỡ 1, khớp SetSize trong Snake.cs
 const TAU = Math.PI * 2;
+
+/** Mức lớn 0..1 ứng với số giờ nuôi, và ngược lại. */
+export const maturity = hours => 1 - Math.exp(-Math.max(0, hours) / RULES.grow);
+export const raised = grown => -RULES.grow * Math.log(1 - Math.min(0.9999, Math.max(0, grown)));
 
 /** Bề dày thân ở chỗ cách đầu t phần chiều dài, so với chỗ dày nhất. Khớp SlimAt trong Snake.cs. */
 const slim = t => t < 0.32 ? 0.72 + 0.28 * Math.sin(t / 0.32 * Math.PI / 2) : t < 0.5 ? 1 : 1 - 0.88 * ((t - 0.5) / 0.5) ** 1.4;
@@ -37,13 +51,71 @@ export class Field {
     this.time = 0;
     this.tick = 0;
     this.radius = RULES.room[0];
+    this.food = new Map();  // số của hạt -> {id, x, y, worth, color, till}
+    this.last = 0;          // số của hạt mới nhất
+    this.fallen = [];       // hạt vừa rơi và hạt vừa bị ăn, Room lấy ra để báo cho mọi người
+    this.eaten = [];
   }
 
-  add(id, grown) {
-    const size = RULES.sizes[0] + RULES.sizes[1] * Math.min(1, Math.max(0, grown));
-    const s = { id, size, r: RADIUS * size, length: LENGTH * size, score: 0, alive: false, back: 0, x: 0, y: 0, angle: 0, want: 0, boost: false, tired: false, power: 1, shield: 0, seen: 0, trail: [], far: 0 };
+  /**
+   * grown là mức lớn tự nuôi, 0..1. past là {arena, fed, day}: đấu trường đã cho thêm (hay lấy bớt) mấy giờ, và hôm nay đã ăn mấy giờ hạt.
+   */
+  add(id, grown, past = {}) {
+    const s = { id, base: raised(grown), arena: past.arena ?? 0, fed: past.fed ?? 0, day: past.day ?? 0, score: 0, alive: false, back: 0, x: 0, y: 0, angle: 0, want: 0, boost: false, tired: false, power: 1, shield: 0, seen: 0, trail: [], far: 0 };
+    this.fit(s);
     this.snakes.set(id, s);
     return s;
+  }
+
+  hours(s) { return Math.max(0, s.base + s.arena); }
+
+  /** Cỡ, bề dày và chiều dài theo số giờ đang có. */
+  fit(s) {
+    s.size = RULES.sizes[0] + RULES.sizes[1] * maturity(this.hours(s));
+    s.r = RADIUS * s.size;
+    s.length = LENGTH * s.size;
+  }
+
+  /** Con s vừa chết: gầy đi, và để lại hạt dọc theo thân. */
+  fall(s) {
+    const has = this.hours(s), lost = Math.min(has * RULES.lose, Math.max(0, has - s.base * RULES.keep));
+    const whole = Math.min(s.length, s.far), count = Math.max(8, Math.min(36, Math.round(whole / 14)));
+    const worth = Math.max(RULES.least, lost * RULES.drop) / count, t = s.trail;
+    for (let i = 0, k = t.length - 1; i < count; i++) {
+      const at = s.far - whole * i / count;
+      while (k > 0 && t[k].at > at) k--;
+      const a = this.random() * TAU, d = Math.sqrt(this.random()) * s.r * 1.3;
+      let x = t[k].x + Math.cos(a) * d, y = t[k].y + Math.sin(a) * d;
+      const out = Math.hypot(x, y), edge = this.radius - 20;
+      if (out > edge) { x *= edge / out; y *= edge / out; }
+      const bit = { id: ++this.last, x: Math.round(x), y: Math.round(y), worth, till: this.time + RULES.rot, of: s.id };
+      this.food.set(bit.id, bit);
+      this.fallen.push(bit);
+    }
+    for (const id of this.food.keys()) { if (this.food.size <= RULES.heap) break; this.food.delete(id); } // hạt cũ nhất đi trước
+    s.arena -= lost;
+    s.lost = lost;
+    this.fit(s);
+  }
+
+  /** Ăn những hạt mà miệng vừa quét qua. */
+  graze(s) {
+    const x = s.x + Math.cos(s.angle) * s.r, y = s.y + Math.sin(s.angle) * s.r, reach = s.r * 1.4 + 10;
+    let ate = 0;
+    for (const b of this.food.values()) {
+      if (Math.abs(b.x - x) > reach || Math.abs(b.y - y) > reach || Math.hypot(b.x - x, b.y - y) > reach) continue;
+      this.food.delete(b.id);
+      this.eaten.push({ id: s.id, food: b.id });
+      ate += b.worth;
+    }
+    if (ate > 0) this.feed(s, ate);
+  }
+
+  feed(s, hours) {
+    const k = RULES.slow[0] + RULES.slow[1] * s.base;
+    s.arena += k * Math.log((k + s.fed + hours) / (k + s.fed));
+    s.fed += hours;
+    this.fit(s);
   }
 
   spawn(s) {
@@ -88,6 +160,11 @@ export class Field {
     for (const { id } of deaths) {
       const s = this.snakes.get(id);
       Object.assign(s, { alive: false, back: this.time + RULES.wait, boost: false });
+      this.fall(s);
+    }
+    if (this.food.size > 0) {
+      for (const b of this.food.values()) if (b.till <= this.time) this.food.delete(b.id);
+      for (const s of live) if (s.alive) this.graze(s);
     }
     return deaths;
   }
@@ -147,7 +224,10 @@ export class Room {
     this.used = 0;           // tin đã nhận kể từ lần trước Arena hỏi
     this.start = now();
     this.done = 0;
+    this.save = () => {};    // Arena thay bằng lệnh ghi xuống cơ sở dữ liệu: (mã người chơi, {arena, fed, day})
   }
+
+  get day() { return Math.floor(this.now() / 86_400_000); }
 
   get playing() { let n = 0; for (const p of this.people.values()) if (p.line) n++; return n; }
   get busy() { return this.people.size + this.guests.size > 0; }
@@ -193,7 +273,7 @@ export class Room {
     let hello;
     try { hello = text.length <= 400 ? JSON.parse(text) : null; } catch { hello = null; }
     if (hello?.t !== 'hello' || typeof hello.key !== 'string' || !/^[0-9a-f]{64}$/.test(hello.key)) return this.kick(link, 'broken');
-    if (hello.v !== 1) return this.kick(link, 'version');
+    if (hello.v !== 2) return this.kick(link, 'version');
     const who = await this.find(hello.key);
     if (link.gone) return;
     if (!who) return this.kick(link, 'join');
@@ -211,18 +291,23 @@ export class Room {
     if (p) {
       if (p.line) this.kick(p.link, 'elsewhere');
       Object.assign(p, { name: who.name, color, pattern });
+      if (!p.snake.alive) { p.snake.base = raised(who.size); this.field.fit(p.snake); } // có thể vừa nuôi thêm ở ngoài
     } else {
       let id = 1;
       while (this.field.snakes.has(id)) id++;
-      p = { who: who.id, name: who.name, color, pattern, snake: this.field.add(id, who.size) };
+      p = { who: who.id, name: who.name, color, pattern, snake: this.field.add(id, who.size, who) };
+      p.kept = p.snake.arena;
       this.people.set(who.id, p);
     }
     const now = this.now();
-    Object.assign(p, { line: link.line, link, heard: now, moved: now });
+    Object.assign(p, { line: link.line, link, heard: now, moved: now, told: null });
     link.person = p;
     this.tell(p, { t: 'hi', id: p.snake.id, tick: this.field.tick, radius: Math.round(this.field.radius), rules: { rate: RULES.rate, every: RULES.every, speed: RULES.speed, dash: RULES.dash, dashFor: RULES.dashFor, rest: RULES.rest, again: RULES.again, turn: RULES.turn, wait: RULES.wait } });
     for (const q of this.people.values()) if (q !== p) this.tell(p, this.card(q, true));
     this.all(this.card(p, true));
+    p.shown = p.snake.size;
+    this.tell(p, this.meal([...this.field.food.values()]));
+    this.report(p);
     if (!p.snake.alive && p.snake.back <= this.field.time) this.born(p);
     else if (!p.snake.alive) this.tell(p, { t: 'wait', for: +(p.snake.back - this.field.time).toFixed(1) });
   }
@@ -235,8 +320,35 @@ export class Room {
     return { t: 'in', id: s.id, name: p.name, size: +s.size.toFixed(3), color: p.color, pattern: p.pattern, score: s.score, alive: s.alive, trail: points };
   }
 
+  /** Hạt trong sân: mỗi hạt sáu số là số của hạt, x, y, còn mấy giây, to cỡ nào (phần nghìn giờ), của con nào. */
+  meal(bits) {
+    return { t: 'food', bits: bits.flatMap(b => [b.id, b.x, b.y, +(b.till - this.field.time).toFixed(1), Math.round(b.worth * 1000), b.of]) };
+  }
+
+  /** Cho người chơi biết đấu trường đã cho hay lấy của rắn mình mấy giờ nuôi, để con ngoài desktop cũng đổi theo. */
+  report(p) {
+    const s = p.snake;
+    if (p.told === s.arena) return;
+    p.told = s.arena;
+    this.tell(p, { t: 'me', arena: +s.arena.toFixed(5), grown: +maturity(this.field.hours(s)).toFixed(5) });
+  }
+
+  /** Cỡ rắn đổi thấy được thì báo cho mọi người. */
+  reveal(p, slack) {
+    if (Math.abs(p.snake.size - p.shown) <= slack) return;
+    p.shown = p.snake.size;
+    this.all({ t: 'size', id: p.snake.id, size: +p.snake.size.toFixed(3) });
+  }
+
+  keep(p) {
+    if (p.kept === p.snake.arena) return;
+    p.kept = p.snake.arena;
+    this.save(p.who, { arena: p.snake.arena, fed: p.snake.fed, day: p.snake.day });
+  }
+
   born(p) {
     const s = p.snake;
+    this.reveal(p, 0);
     this.field.spawn(s);
     p.moved = Math.max(p.moved, this.now() - (RULES.idle - 20) * 1000);
     this.all({ t: 'born', id: s.id, x: Math.round(s.x), y: Math.round(s.y), angle: +s.angle.toFixed(3) });
@@ -249,6 +361,7 @@ export class Room {
     if (!p || p.link !== link) return;
     Object.assign(p, { line: null, link: null, left: this.now() });
     p.snake.boost = false;
+    this.keep(p);
   }
 
   kick(link, why) {
@@ -258,6 +371,7 @@ export class Room {
   }
 
   forget(p) {
+    this.keep(p);
     this.field.snakes.delete(p.snake.id);
     this.people.delete(p.who);
     this.all({ t: 'out', id: p.snake.id });
@@ -282,9 +396,25 @@ export class Room {
 
   beat() {
     const now = this.now(), field = this.field;
-    for (const { id, by } of field.step()) this.all({ t: 'die', id, by, score: by === null ? 0 : field.snakes.get(by).score });
-    if (field.tick % RULES.every === 0) this.all(this.snapshot());
+    const day = this.day;
+    for (const s of field.snakes.values()) if (s.day !== day) { s.day = day; s.fed = 0; }
+    const deaths = field.step();
+    for (const { id, by } of deaths) this.all({ t: 'die', id, by, score: by === null ? 0 : field.snakes.get(by).score });
+    if (field.fallen.length > 0) this.all(this.meal(field.fallen));
+    field.fallen = [];
+    if (deaths.length > 0) for (const p of this.people.values()) if (deaths.some(d => d.id === p.snake.id)) { this.report(p); this.keep(p); }
+    if (field.tick % RULES.every === 0) {
+      this.all(this.snapshot());
+      if (field.eaten.length > 0) this.all({ t: 'eat', bits: field.eaten.flatMap(e => [e.id, e.food]) });
+      field.eaten = [];
+    }
     if (field.tick % 5 !== 0) return;
+    const store = field.tick % (60 * RULES.rate) === 0;
+    for (const p of this.people.values()) {
+      if (p.snake.alive) this.reveal(p, 0.01);
+      this.report(p);
+      if (store) this.keep(p);
+    }
     for (const link of [...this.guests]) if (now - link.came > RULES.silent * 1000) this.kick(link, 'silent');
     for (const p of [...this.people.values()]) {
       const s = p.snake;

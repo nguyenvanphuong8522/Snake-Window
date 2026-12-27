@@ -28,6 +28,10 @@ Nếu `schema.sql` có bảng mới thì chạy lệnh này trước (chỉ thê
 
     npx wrangler d1 execute nuoi-ran --remote --file=./schema.sql
 
+Bảng lập trước bản 1.25.0 thiếu ba cột của đấu trường. Chạy đúng một lần, trước khi đưa `worker.js` mới lên:
+
+    npx wrangler d1 execute nuoi-ran --remote --file=./them-cot-1.25.sql
+
 Dựng lại từ đầu ở tài khoản khác: `npx wrangler login`, `npx wrangler d1 create nuoi-ran` rồi dán `database_id` vào
 `wrangler.toml`, `npx wrangler d1 execute nuoi-ran --remote --file=./schema.sql`, sửa `routes` thành tên miền của mình,
 `npx wrangler deploy`, cuối cùng điền địa chỉ vào `RankServer` trong `src/Config.cs` và build lại bộ cài.
@@ -63,6 +67,8 @@ Xoá một tài khoản khi người chơi yêu cầu:
 - Cả sân nằm trong bộ nhớ của một Durable Object tên `Arena`. Có người thì chạy, người cuối cùng ra khoảng nửa phút sau thì nghỉ.
 - Máy chủ quyết định mọi thứ: rắn ở đâu, ai chết, bao giờ hồi sinh. Biệt danh và cỡ rắn lấy từ bảng `players`, không nhận từ máy người chơi.
 - Gói miễn phí mỗi ngày cho 100 000 lượt (20 tin người chơi gửi lên tính một lượt, tin gửi về không tính) và 13 000 GB-giây (một sân mở suốt ngày hết 10 800). Dùng gần hết thì sân tự đóng tới 7 giờ sáng, xem `ARENA_CALLS`, `ARENA_SECONDS` trong `worker.js`.
+- Chết thì mất 4% số giờ nuôi và để lại hạt, ăn hạt thì được cộng giờ; càng ăn nhiều trong ngày càng ít thấm. Các số để cân bằng nằm trong `RULES` ở đầu `arena.js`. Phần cho hay lấy ghi ở cột `arena` của bảng `players`, tách khỏi giờ tự nuôi nên hạng trên bảng không đổi.
+- Bản trước 1.25.0 không vào sân được nữa, nó báo người chơi tải bản mới. Đổi cách máy chủ và app nói chuyện thì tăng số `v` trong tin `hello` ở cả hai bên.
 - Đưa bản mới lên thì mọi người đang chơi bị ngắt rồi tự nối lại, điểm trong sân tính lại từ đầu.
 
 ## Gửi thư

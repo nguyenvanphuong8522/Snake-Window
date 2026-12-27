@@ -23,15 +23,16 @@
 // Máy chủ không tin số người chơi gửi lên. Tuổi rắn không thể tăng nhanh hơn thời gian thật, nên số giờ được công nhận
 // không bao giờ quá START_HOURS cộng thời gian đã trôi qua kể từ lúc tham gia, tính bằng đồng hồ của máy chủ.
 
-import { Room } from './arena.js';
+import { Room, RULES, maturity, raised } from './arena.js';
 
 const START_HOURS = 24;      // rắn nuôi từ trước khi tham gia được tính ngay tối đa chừng này, phần dư được cộng dần
 const MEALS_PER_HOUR = 150;  // ăn liên tục, mỗi lượt 3 icon, cũng không nhanh hơn được
-const GROW_HOURS = 100, BEST_MEAL = 0.3; // khớp với Config.cs: GrowHours, và MealHours nhân 3 cho icon to nhất
+const GROW_HOURS = RULES.grow, BEST_MEAL = 0.3; // khớp với Config.cs: GrowHours, và MealHours nhân 3 cho icon to nhất
 const SHOWN = 50, DEEPEST = 1000;        // hiện bao nhiêu người, và đếm hạng tới đâu thì thôi
 const TRIES = 10, COOL = 600; // gõ sai chừng này lần liền thì phải chờ chừng này giây
 const CODE_LIVES = 900, CODE_TRIES = 5;  // mã gửi qua thư sống chừng này giây, và gõ sai được chừng này lần
 const MAIL_GAP = 60, MAILS_EACH = 5, MAILS_NET = 10, MAILS_ALL = 95; // giãn cách giữa hai thư, số thư một ngày cho mỗi email, mỗi địa chỉ mạng, và cả máy chủ (gói miễn phí của Resend là 100)
+const BACK = 30;             // xem score()
 const REST = 60;             // hai lần ghi của một người cách nhau ít nhất chừng này giây
 const ARENA_CALLS = 90_000, ARENA_SECONDS = 96_000; // đấu trường tự nghỉ khi trong ngày đã dùng chừng này; gói miễn phí cho 100 000 lượt và 104 000 giây
 
@@ -85,15 +86,19 @@ async function arenaCount(env) {
 
 /** Tìm người đã tham gia bảng xếp hạng; cỡ rắn lấy từ đây chứ không tin máy người chơi. */
 export async function findPlayer(db, key) {
-  const id = await hash(key), row = await db.prepare('SELECT name, size FROM players WHERE id = ?').bind(id).first();
-  return row && { id, name: row.name, size: row.size };
+  const id = await hash(key), row = await db.prepare('SELECT name, size, arena, fed, day FROM players WHERE id = ?').bind(id).first();
+  return row && { id, ...row };
 }
+
+/** Nhớ số giờ nuôi mà đấu trường đã cho hay đã lấy. Rời bảng xếp hạng rồi thì không còn dòng nào để ghi. */
+export const keepArena = (db, id, { arena, fed, day }) => db.prepare('UPDATE players SET arena = ?, fed = ?, day = ? WHERE id = ?').bind(arena, fed, day, id).run();
 
 /** Đấu trường: một chương trình duy nhất giữ cả sân trong bộ nhớ, chỉ chạy khi có người chơi. */
 export class Arena {
   constructor(ctx, env) {
     this.ctx = ctx;
     this.room = new Room(key => findPlayer(env.DB, key));
+    this.room.save = (who, what) => ctx.waitUntil(keepArena(env.DB, who, what).catch(e => console.error('arena', e)));
     this.loop = null;
     this.spent = { day: 0, calls: 0, seconds: 0 };
     ctx.blockConcurrencyWhile(async () => { this.spent = await ctx.storage.get('spent') ?? this.spent; });
@@ -144,24 +149,29 @@ export class Arena {
   }
 }
 
+/** Lớn được bao nhiêu, 0..1, tính cả phần đấu trường cho hay lấy; trong bảng, size chỉ là phần tự nuôi. */
+const whole = ({ size, arena }) => arena ? maturity(raised(size) + arena) : size;
+
 async function score(db, id, body) {
   const name = cleanName(body.name);
   if (!name) return reply({ error: 'name' }, 400);
   if (![body.hours, body.meals, body.size].every(n => Number.isFinite(n) && n >= 0)) return reply({ error: 'bad_request' }, 400);
 
   const now = Math.floor(Date.now() / 1000);
-  let me = await db.prepare('SELECT name, hours, meals, size, joined, seen FROM players WHERE id = ?').bind(id).first();
+  let me = await db.prepare('SELECT name, hours, meals, size, joined, seen, arena FROM players WHERE id = ?').bind(id).first();
   if (!me || me.name !== name || now - me.seen >= REST) {
     const joined = me?.joined ?? now;
     const hours = Math.min(body.hours, START_HOURS + (now - joined) / 3600);
     const meals = Math.min(Math.floor(body.meals), Math.floor(hours * MEALS_PER_HOUR));
     const size = Math.min(body.size, 1 - Math.exp(-(hours + meals * BEST_MEAL) / GROW_HOURS));
-    me = { name, hours, meals, size, joined, seen: now };
-    await db.prepare(`INSERT INTO players (id, name, hours, meals, size, joined, seen) VALUES (?, ?, ?, ?, ?, ?, ?)
+    // Rời bảng rồi vào lại thì mang theo phần đấu trường đã lấy, không thì rời bảng là hết gầy. Phần được cho thì chỉ nhận tới một mức.
+    const arena = me?.arena ?? Math.max(-1000, Math.min(BACK, Number.isFinite(body.arena) ? body.arena : 0));
+    me = { name, hours, meals, size, joined, seen: now, arena };
+    await db.prepare(`INSERT INTO players (id, name, hours, meals, size, joined, seen, arena) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT (id) DO UPDATE SET name = excluded.name, hours = excluded.hours, meals = excluded.meals, size = excluded.size, seen = excluded.seen`)
-      .bind(id, name, hours, meals, size, joined, now).run();
+      .bind(id, name, hours, meals, size, joined, now, arena).run();
   }
-  const mine = { name: me.name, hours: me.hours, meals: me.meals, size: me.size };
+  const mine = { name: me.name, hours: me.hours, meals: me.meals, size: whole(me), arena: me.arena };
   if (body.view !== true) return reply({ me: mine });
 
   // Chỉ đếm hạng khi có người xem, và đếm có giới hạn, để không tốn lượt đọc của gói miễn phí.
@@ -228,7 +238,7 @@ const accounts = {
     const passed = (now - row.since) / 3600 + 0.1, old = JSON.parse(row.save); // dư vài phút cho đồng hồ hai bên lệch nhau
     save.hours = Math.min(save.hours, row.hours + passed);
     save.meals = Math.min(save.meals, row.meals + Math.floor(passed * MEALS_PER_HOUR));
-    if (save.hours < old.hours) (save.hours = old.hours, save.meals = old.meals, save.bonus = old.bonus); // không bao giờ nhỏ lại
+    if (save.hours < old.hours) (save.hours = old.hours, save.meals = old.meals, save.bonus = old.bonus, save.arena = old.arena); // không bao giờ nhỏ lại
     const kept = await db.prepare('UPDATE accounts SET save = ?, seen = ? WHERE user = ? AND token = ? RETURNING user').bind(JSON.stringify(save), now, user, id).first();
     return kept ? reply({ save }) : out();
   },
@@ -305,21 +315,22 @@ const isEmail = text => typeof text === 'string' && text.length <= 100 && /^[a-z
 /** Con rắn gửi lên, chỉ giữ những phần đã biết; có phần nào sai thì trả về null. */
 function cleanSave(raw) {
   if (!raw || typeof raw !== 'object') return null;
-  const { hours, meals, bonus, color = null, pattern, rankKey = null, rankName = null } = raw;
-  if (!Number.isFinite(hours) || hours < 0 || hours > 1e6 || !Number.isInteger(meals) || meals < 0 || meals > 1e9 || !Number.isFinite(bonus)) return null;
+  const { hours, meals, bonus, arena = 0, color = null, pattern, rankKey = null, rankName = null } = raw;
+  if (!Number.isFinite(hours) || hours < 0 || hours > 1e6 || !Number.isInteger(meals) || meals < 0 || meals > 1e9 || !Number.isFinite(bonus) || !Number.isFinite(arena) || Math.abs(arena) > 1e6) return null;
   if (color !== null && !(Number.isInteger(color) && color >= 0 && color <= 0xFFFFFF)) return null;
   if (typeof pattern !== 'string' || !/^[A-Za-z]{1,20}$/.test(pattern)) return null;
   if (rankKey !== null && !(typeof rankKey === 'string' && SECRET.test(rankKey)) || rankName !== null && !cleanName(rankName)) return null;
   const most = meals * BEST_MEAL;
-  return { hours, meals, bonus: Math.max(-most, Math.min(most, bonus)), color, pattern, rankKey, rankName };
+  return { hours, meals, bonus: Math.max(-most, Math.min(most, bonus)), color, pattern, rankKey, rankName, ...(arena !== 0 && { arena }) };
 }
 
 const secret = () => [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.toString(16).padStart(2, '0')).join('');
 
 async function top(db, id = '') {
-  const { results } = await db.prepare('SELECT id, name, hours, meals, size FROM players ORDER BY hours DESC LIMIT ?').bind(SHOWN).all();
+  const { results } = await db.prepare('SELECT id, name, hours, meals, size, arena FROM players ORDER BY hours DESC LIMIT ?').bind(SHOWN).all();
   let rank = 0;
-  return results.map(({ id: who, ...p }, i) => {
+  return results.map(({ id: who, arena, ...p }, i) => {
+    p.size = whole({ size: p.size, arena });
     if (i === 0 || p.hours < results[i - 1].hours) rank = i + 1; // bằng giờ thì đồng hạng
     return { rank, ...p, ...(who === id && { me: true }) };
   });

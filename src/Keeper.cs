@@ -254,6 +254,7 @@ sealed partial class Keeper : ApplicationContext
         float dt = (float)((now - _last) / (double)Stopwatch.Frequency);
         _last = now;
         _frames++;
+        if (Locked) return;
 
         foreach (var pet in _pets) pet.Live(dt);
         _sinceSave += dt;
@@ -321,10 +322,32 @@ sealed partial class Keeper : ApplicationContext
     /// <summary>Ẩn cả đàn khi có game, video, trình chiếu toàn màn hình, hoặc khi đang ở trong đấu trường.</summary>
     void CheckFullscreen()
     {
-        bool full = _arena != null || SHQueryUserNotificationState(out int state) == 0 && state is 2 or 3 or 4;
+        bool full = Locked || _arena != null || SHQueryUserNotificationState(out int state) == 0 && state is 2 or 3 or 4;
         if (full == _hidden) return;
         _hidden = full;
         foreach (var pet in _pets) pet.Visible = !full;
+    }
+
+    /// <summary>Đang bắt cập nhật: cả đàn ẩn đi, đứng yên, không lớn thêm.</summary>
+    public bool Locked { get; private set; }
+
+    public void Lock()
+    {
+        Locked = true;
+        _colors?.Close();
+        _arena?.Close();
+        Hiss.Hold(false);
+        Thud.Hold(false);
+        DesktopIcons.ShowAll();
+        CheckFullscreen();
+    }
+
+    public void Unlock()
+    {
+        Locked = false;
+        _panel?.GoHome();
+        CheckFullscreen();
+        Wake();
     }
 
     [DllImport("shell32")] static extern int SHQueryUserNotificationState(out int state);
@@ -387,7 +410,7 @@ sealed partial class Keeper : ApplicationContext
 
     public Task<Board> SendScore(bool view)
     {
-        var sent = Ranking.Send(_nest.RankKey!, RankName, _nest.Get(0), view);
+        var sent = Heed(Ranking.Send(_nest.RankKey!, RankName, _nest.Get(0), view));
         _sending = _sending.IsCompleted ? sent : Task.WhenAll(_sending, sent);
         return sent;
     }
@@ -399,6 +422,7 @@ sealed partial class Keeper : ApplicationContext
         var board = await Ranking.Send(key, name.Trim(), _nest.Get(0), true);
         if (board.Me is not { } me) return board;
         (_nest.RankKey, _nest.RankName) = (key, me.Name);
+        Raise(me.Arena);
         _sinceOnline = SaveOnlineEvery; // tài khoản cũng cần biết
         Save();
         return board;

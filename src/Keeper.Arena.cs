@@ -9,6 +9,7 @@ sealed partial class Keeper
 
     public void ShowArena()
     {
+        if (Locked) { ShowPanel(); return; }
         if (_arena != null) { BringUp(_arena); return; }
         if (!Ranked) { ShowRanking(true); return; } // máy chủ lấy biệt danh và cỡ rắn từ bảng xếp hạng
         _arena = new ArenaWindow(EnterArena, _icon);
@@ -16,6 +17,8 @@ sealed partial class Keeper
         {
             var window = _arena;
             _arena = null;
+            Save();
+            _sinceRank = 3590; // rắn còn trong sân thêm mấy giây, có khi vẫn chết: lát nữa hỏi lại
             CheckFullscreen();
             _last = System.Diagnostics.Stopwatch.GetTimestamp();
             Wake();
@@ -29,7 +32,24 @@ sealed partial class Keeper
     ArenaClient EnterArena()
     {
         var pet = _nest.Get(0);
-        return new ArenaClient(_nest.RankKey ?? "", pet.SnakeColor, pet.Pattern, SendScoreFirst());
+        var client = new ArenaClient(_nest.RankKey ?? "", pet.SnakeColor, pet.Pattern, SendScoreFirst());
+        client.Raised += hours => Raise(hours);
+        return client;
+    }
+
+    /// <summary>Đấu trường đã cho hay lấy của con rắn mấy giờ nuôi; con ngoài desktop to nhỏ theo.</summary>
+    void Raise(double? hours)
+    {
+        if (hours is { } h && double.IsFinite(h)) _nest.Get(0).Arena = h;
+    }
+
+    /// <summary>Máy chủ nhớ phần của đấu trường, nên lần nào gửi điểm cũng nghe lại; đang trong sân thì sân báo số mới hơn.</summary>
+    async Task<Board> Heed(Task<Board> sent)
+    {
+        string? key = _nest.RankKey;
+        var board = await sent;
+        if (_arena == null && key == _nest.RankKey) Raise(board.Me?.Arena);
+        return board;
     }
 
     /// <summary>Để rắn vào sân đúng cỡ mới nhất. Không gửi được thì vào với cỡ máy chủ đang nhớ.</summary>

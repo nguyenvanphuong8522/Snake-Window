@@ -91,7 +91,7 @@ sealed partial class Keeper
         var state = _nest.Get(0);
         if (reply?.Save is { } save && save.Hours > state.Hours + 0.01) // file trên máy bị cũ đi, chẳng hạn vì mất điện
         {
-            (state.Hours, state.Meals, state.Bonus) = (save.Hours, save.Meals, save.Bonus);
+            (state.Hours, state.Meals, state.Bonus, state.Arena) = (save.Hours, save.Meals, save.Bonus, save.Arena);
             Save();
         }
         return null;

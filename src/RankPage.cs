@@ -208,7 +208,7 @@ sealed record RankLook(float K, Font Strong, Font Small, Font Big)
         TextRenderer.DrawText(g, rank, Small, spot, who.Me && who.Rank is not <= 3 ? Color.White : RankPage.Ink, Middle | TextFormatFlags.NoPadding);
         int x = spot.Right + Px(8), age = Px(104), end = r.Right - Px(10) - age, half = r.Height / 2;
         TextRenderer.DrawText(g, who.Name, Strong, new Rectangle(x, r.Y + Px(3), end - x, half), RankPage.Ink, Left);
-        TextRenderer.DrawText(g, $"Lớn {who.Size * 100:0}% · {who.Meals} bữa", Small, new Rectangle(x, r.Y + half - Px(1), end - x, half - Px(3)), RankPage.Faint, Left);
+        TextRenderer.DrawText(g, $"Dài {Growth.Metres(who.Size)} · {who.Meals} bữa", Small, new Rectangle(x, r.Y + half - Px(1), end - x, half - Px(3)), RankPage.Faint, Left);
         TextRenderer.DrawText(g, RankPage.Age(who.Hours), Strong, new Rectangle(end, r.Y, age, r.Height), who.Me ? RankPage.Leaf : RankPage.Ink, Right);
     }
 }

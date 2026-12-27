@@ -30,6 +30,9 @@ public sealed class PetState
     /// <summary>Số giờ cộng thêm hay bớt đi vì các bữa không phải cỡ vừa.</summary>
     public double Bonus { get; set; }
 
+    /// <summary>Đấu trường đã cho thêm mấy giờ nuôi nhờ ăn hạt, hay lấy bớt vì chết; máy chủ tính, ở đây chỉ nhớ lại.</summary>
+    public double Arena { get; set; }
+
     /// <summary>Lần lột da gần nhất thì đã lớn tới đâu, 0..1; và những lớp da đã lột, cũ trước mới sau.</summary>
     public double ShedAt { get; set; }
     public List<OldSkin> Skins { get; set; } = [];
@@ -48,14 +51,16 @@ public sealed class PetState
         Bonus += Config.MealHours * (Growth.Worth(icon) - 1);
     }
 
-    [JsonIgnore] public double Grown => Math.Max(0, Hours + Meals * Config.MealHours + Bonus);
+    /// <summary>Phần tự nuôi, chưa kể đấu trường.</summary>
+    [JsonIgnore] public double Reared => Math.Max(0, Hours + Meals * Config.MealHours + Bonus);
+    [JsonIgnore] public double Grown => Math.Max(0, Reared + Arena);
     [JsonIgnore] public float Size => Growth.SizeAt(Grown);
 
     internal bool Valid
     {
         get
         {
-            if (!double.IsFinite(Hours) || !double.IsFinite(Bonus) || Hours < 0 || Meals < 0) return false;
+            if (!double.IsFinite(Hours) || !double.IsFinite(Bonus) || !double.IsFinite(Arena) || Hours < 0 || Meals < 0) return false;
             if (SnakeColor is < 0 or > 0xFFFFFF) SnakeColor = null;
             if (!Enum.IsDefined(Pattern)) Pattern = default;
             if (!double.IsFinite(ShedAt) || ShedAt is < 0 or > 1) ShedAt = 0;
@@ -138,7 +143,7 @@ public sealed class Nest
         {
             var s = nest.Snakes[i];
             var was = i < real?.Count ? real[i] : new PetState();
-            (s.Hours, s.Meals, s.Bonus) = (was.Hours, was.Meals, was.Bonus);
+            (s.Hours, s.Meals, s.Bonus, s.Arena) = (was.Hours, was.Meals, was.Bonus, was.Arena);
         }
 #endif
         return nest;
@@ -205,6 +210,12 @@ public static class Growth
 
     /// <summary>Mức trưởng thành từ 0 tới 1.</summary>
     public static double Maturity(double hours) => 1 - Math.Exp(-hours / Config.GrowHours);
+
+    /// <summary>Chiều dài cho người chơi đọc: cỡ 1 là một mét. grown là mức trưởng thành từ 0 tới 1.</summary>
+    public static string Metres(double grown) => Written(Config.NewbornSize + (Config.AdultSize - Config.NewbornSize) * grown);
+    /// <summary>Lớn thêm chừng đó phần thì dài thêm bao nhiêu.</summary>
+    public static string MoreMetres(double part) => Written((Config.AdultSize - Config.NewbornSize) * part);
+    static string Written(double metres) => metres.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture).Replace('.', ',') + " m";
 
     public static float SizeAt(double hours) => (float)(Config.NewbornSize + (Config.AdultSize - Config.NewbornSize) * Maturity(hours));
 }

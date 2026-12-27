@@ -6,12 +6,13 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
-import worker, { findPlayer } from './worker.js';
+import worker, { findPlayer, keepArena } from './worker.js';
 import { Room, RULES } from './arena.js';
 
 export function openDb(file) {
   const db = new DatabaseSync(file);
   db.exec(readFileSync(new URL('./schema.sql', import.meta.url), 'utf8'));
+  if (!db.prepare('PRAGMA table_info(players)').all().some(c => c.name === 'arena')) db.exec(readFileSync(new URL('./them-cot-1.25.sql', import.meta.url), 'utf8')); // file lập từ bản trước
   const statement = (sql, args = []) => ({
     bind: (...a) => statement(sql, a),
     first: async () => db.prepare(sql).get(...args) ?? null, // cả lệnh ghi có RETURNING
@@ -64,7 +65,7 @@ function wander(room, count) {
     const key = TRIAL + i.toString(16).padStart(8, '0'), color = [null, 0xD98C4A, 0x5B8FD6, 0xC45A6B, 0x8E6BC4, 0xD4B23C][i % 6];
     const hello = () => {
       const line = room.open({ send() {}, close() { setTimeout(hello, 3000); } });
-      line.message(JSON.stringify({ t: 'hello', v: 1, key, color, pattern: i % 6 }));
+      line.message(JSON.stringify({ t: 'hello', v: 2, key, color, pattern: i % 6 }));
       let turn = 0, spin = 0;
       const steer = setInterval(() => {
         const me = [...room.people.values()].find(p => p.who === `thu-${i}`);
@@ -93,6 +94,7 @@ export function serve(env, port, extra = 0) {
     return { id: `thu-${i}`, name: `Rắn thử ${i + 1}`, size: i % 6 / 6 }; // đủ cỡ từ bé tới to
   };
   const room = new Room(async key => trial(key) ?? await findPlayer(env.DB, key));
+  room.save = (who, what) => keepArena(env.DB, who, what);
   env.ARENA ??= { idFromName: () => 0, get: () => ({ fetch: async () => Response.json({ playing: room.playing }) }) };
   const beat = setInterval(() => room.run(), 25);
   const server = createServer(async (req, res) => {

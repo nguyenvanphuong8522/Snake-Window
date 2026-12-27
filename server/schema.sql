@@ -6,7 +6,10 @@ CREATE TABLE IF NOT EXISTS players (
   meals  INTEGER NOT NULL,
   size   REAL NOT NULL,     -- lớn được bao nhiêu, 0..1
   joined INTEGER NOT NULL,  -- giây, theo đồng hồ của máy chủ
-  seen   INTEGER NOT NULL
+  seen   INTEGER NOT NULL,
+  arena  REAL NOT NULL DEFAULT 0,    -- đấu trường đã cho thêm (hay lấy bớt, số âm) mấy giờ nuôi
+  fed    REAL NOT NULL DEFAULT 0,    -- hôm nay đã ăn mấy giờ hạt, và hôm nay là ngày nào
+  day    INTEGER NOT NULL DEFAULT 0
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS players_by_hours ON players (hours DESC);
 
