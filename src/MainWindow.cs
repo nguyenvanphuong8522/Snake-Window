@@ -2,7 +2,7 @@ using System.Drawing.Drawing2D;
 
 namespace SnakePet;
 
-/// <summary>Cửa sổ chính: con vật lớn tới đâu, cho ngủ hay gọi dậy, đổi màu và vân da; bảng xếp hạng và tài khoản cũng mở ngay trong này. Đóng lại thì chỉ ẩn đi, rắn vẫn ở ngoài.</summary>
+/// <summary>Cửa sổ chính: con vật lớn tới đâu, cho ngủ hay gọi dậy, đổi màu và vân da; bảng xếp hạng, tài khoản và bộ da đã lột cũng mở ngay trong này. Đóng lại thì chỉ ẩn đi, rắn vẫn ở ngoài.</summary>
 sealed class MainWindow : Form
 {
     public const string AppName = "Nuôi rắn";
@@ -16,7 +16,7 @@ sealed class MainWindow : Form
     readonly Sheet _home = new(); // màn hình chính; mở trang khác thì cả tấm này ẩn đi
     Panel? _page;                 // bảng xếp hạng hoặc trang tài khoản đang mở
     readonly Scene _scene;
-    readonly Pill _rest, _more, _skins, _ranks, _account;
+    readonly Pill _rest, _more, _skins, _ranks, _account, _sheds;
     readonly Speaker _sound;
     readonly Tick _desk;
     readonly Label _ageTitle, _age, _mealsTitle, _meals, _grownTitle, _grown, _color, _pattern, _hint;
@@ -81,8 +81,9 @@ sealed class MainWindow : Form
         _ranks.Trophy = true;
         _account = AddPill("Tài khoản", () => _keeper.ShowAccount());
         _account.Person = true;
+        _sheds = AddPill("Da đã lột", ShowSkins);
         _ranks.Visible = _account.Visible = Cloud.Available;
-        foreach (var quiet in (Pill[])[_more, _skins, _ranks, _account]) quiet.Fill = Track;
+        foreach (var quiet in (Pill[])[_more, _skins, _ranks, _account, _sheds]) quiet.Fill = Track;
 
         _clock.Tick += (_, _) => Tick();
         Arrange(DeviceDpi / 96f);
@@ -132,12 +133,13 @@ sealed class MainWindow : Form
         Font text = Face("Segoe UI", 13), small = Face("Segoe UI", 12), strong = Face("Segoe UI Semibold", 16), big = Face("Segoe UI Semibold", 19);
 
         SuspendLayout();
-        ClientSize = new Size(Px(360), Px(Cloud.Available ? 526 : 478));
+        ClientSize = new Size(Px(360), Px(526));
         Font = text;
         _home.Bounds = new Rectangle(Point.Empty, ClientSize);
         if (_page != null) _page.Bounds = _home.Bounds;
         (_page as RankPage)?.Arrange(k);
         (_page as AccountPage)?.Arrange(k);
+        (_page as SkinPage)?.Arrange(k);
         _scene.Bounds = Box(0, 0, 360, 190);
         _scene.Scale_ = k;
         _sound.Bounds = Box(320, 12, 28, 28);
@@ -168,8 +170,9 @@ sealed class MainWindow : Form
 
         _hint.Bounds = Box(16, 431, 328, 36);
         _hint.Font = small;
-        _ranks.Bounds = Box(24, 474, 152, 36);
-        _account.Bounds = Box(184, 474, 152, 36);
+        _ranks.Bounds = Box(16, 474, 106, 36);
+        _account.Bounds = Box(127, 474, 112, 36);
+        _sheds.Bounds = Cloud.Available ? Box(244, 474, 100, 36) : Box(100, 474, 160, 36);
         ResumeLayout();
         foreach (var font in old) font.Dispose();
         _home.Invalidate();
@@ -220,6 +223,7 @@ sealed class MainWindow : Form
     public void Reload()
     {
         if (IsDisposed) return;
+        (_page as SkinPage)?.Fill();
         var state = Chosen;
         float grown = (float)Growth.Maturity(state.Grown);
         var time = TimeSpan.FromHours(state.Hours);
@@ -302,6 +306,14 @@ sealed class MainWindow : Form
         account.Open();
     }
 
+    public void ShowSkins()
+    {
+        if (_page is SkinPage) return;
+        var skins = new SkinPage(_keeper, GoHome, _k);
+        Open(skins, "Da đã lột");
+        skins.Select();
+    }
+
     void Open(Panel page, string title)
     {
         GoHome();
@@ -320,7 +332,7 @@ sealed class MainWindow : Form
         _page = null;
         _home.Visible = true;
         Text = Caption;
-        (page is RankPage ? _ranks : _account).Select();
+        (page is RankPage ? _ranks : page is SkinPage ? _sheds : _account).Select();
         page.Dispose();
         Run();
     }

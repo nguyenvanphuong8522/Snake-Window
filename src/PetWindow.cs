@@ -19,7 +19,7 @@ sealed unsafe partial class PetWindow : Form
     /// <summary>Đang đứng yên, chỉ cần vẽ thưa.</summary>
     public bool Idle { get; set; }
     public int? Paintjob => _painter.Paintjob; // có thể đang xem thử, chưa lưu
-    public string Status => Snake.Mode == Mode.Eating ? "Đang ăn" : Snake.Dizzy ? "Chóng mặt" : _keeper.Resting ? "Đang ngủ" : Snake.Full ? "Đang no"
+    public string Status => Snake.Mode == Mode.Eating ? "Đang ăn" : Snake.Dizzy ? "Chóng mặt" : Snake.Molt is Molt.Rub or Molt.Out ? "Đang lột da" : _keeper.Resting ? "Đang ngủ" : Snake.Full ? "Đang no" : Snake.Cloud > 0.3f ? "Sắp lột da"
         : Snake.Holding > 0 ? $"Đang thức, bụng {Snake.Holding}/{Snake.Capacity}" : "Đang thức";
 
     public PetWindow(Keeper keeper, PetState state)
@@ -51,6 +51,7 @@ sealed unsafe partial class PetWindow : Form
     public void Depart()
     {
         _leaving = true;
+        DropHusk();
         Close();
         Dispose();
     }
@@ -75,6 +76,7 @@ sealed unsafe partial class PetWindow : Form
         State.Hours += Math.Min(dt, 2) / 3600; // máy vừa thức dậy sau khi ngủ thì không tính quãng đã ngủ
         Snake.Grow(State.Size, (float)Growth.Maturity(State.Grown));
         Digest(dt);
+        Ripen(dt);
     }
 
     /// <summary>Một khung hình. Chưa tới lượt thì chỉ cộng dồn thời gian.</summary>
@@ -95,6 +97,7 @@ sealed unsafe partial class PetWindow : Form
         // Lúc nghỉ mỗi khung dài khoảng 60 ms, dài hơn mức một bước mô phỏng nhận.
         for (float left = Math.Min(dt, 0.2f); left > 0; left -= 0.05f) Snake.Step(Math.Min(left, 0.05f), world);
         Idle = (Snake.Resting && !SnakePainter.Licking(Snake.Time) || Snake.Asleep) && Vector2.Distance(head, Snake.Nodes[0]) + Vector2.Distance(tail, Snake.Nodes[^1]) < 1; // cửa sổ bị kéo thì vẽ đủ nhịp
+        Peel();
         Render();
 
         float knock = Snake.TakeKnock();
@@ -109,11 +112,10 @@ sealed unsafe partial class PetWindow : Form
     /// <summary>Nằm trên mọi cửa sổ, hoặc dưới mọi cửa sổ và ngay trên desktop.</summary>
     public void Layer(bool behind)
     {
-        if (_behind != behind) Layer(_hwnd, _behind = behind);
+        if (_behind == behind) return;
+        _behind = behind;
+        StayInLayer();
     }
-
-    /// <summary>Cửa sổ khác cũng có thể tự chen lên trên hay xuống dưới, nên thỉnh thoảng phải đứng lại đúng lớp.</summary>
-    public void StayInLayer() => Layer(_hwnd, _behind);
 
     public static void Layer(nint window, bool behind)
     {

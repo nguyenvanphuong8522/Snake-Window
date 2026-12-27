@@ -32,18 +32,19 @@ sealed partial class Keeper
     /// <summary>Đăng nhập với con rắn trong tài khoản, hoặc với con đang ở máy này. Con không được chọn thì cất vào một file.</summary>
     public Task<string?> Login(string user, string proof, SavedSnake found, bool keepMine) => Alone(async () =>
     {
-        var mine = Mine;
+        var (mine, kept) = (Mine, _nest.Get(0));
         var (reply, code) = await Account.Login(user, proof, keepMine ? mine : null);
         if (reply is not { Token: { } token, Save: { } save }) return Cloud.Explain(code ?? "broken");
         var other = keepMine ? found : mine;
-        if (!other.Fresh && !other.Same(keepMine ? mine : save)) Nest.PutAway(other);
+        if (!other.Fresh && !other.Same(keepMine ? mine : save)) Nest.PutAway(other, keepMine ? null : kept);
         if (keepMine)
         {
             if (mine.RankKey == null) (_nest.RankKey, _nest.RankName) = (found.RankKey, found.RankName ?? _nest.RankName);
         }
         else
         {
-            _nest.Snakes[0] = save.ToState();
+            var state = _nest.Snakes[0] = save.ToState();
+            if (mine.Same(save)) (state.ShedAt, state.Skins) = (kept.ShedAt, kept.Skins); // vẫn con ấy; bộ da chỉ có ở máy này
             (_nest.RankKey, _nest.RankName) = (save.RankKey, save.RankName ?? _nest.RankName);
             Replace();
         }

@@ -169,7 +169,7 @@ public sealed partial class Snake
 
     void ApplyGrowth()
     {
-        if (_wantSize < _size * 1.001f || Mode is Mode.Leaping or Mode.Eating || _coiling) return; // đang cuộn thì đợi dậy rồi lớn
+        if (_wantSize < _size * 1.001f || Mode is Mode.Leaping or Mode.Eating || _coiling || Molt is Molt.Rub or Molt.Out) return; // đang cuộn thì đợi dậy rồi lớn
         float want = _wantSize, next = Math.Min(want, _size * 1.002f);
         if (Mode == Mode.Crawling)
         {
@@ -343,6 +343,7 @@ public sealed partial class Snake
         }
         _handWas = _heldAt;
         ListenKnock(dt);
+        Molting(dt, world);
 
         UpdateRoll(dt);
         TrimTrail();
@@ -567,6 +568,8 @@ public sealed partial class Snake
         if (Mode != Mode.Crawling) return;
         if (_home && !_coiling && !Dizzy && !(_owner < 0 && _side == Side.Top)) { LetGo(); return; } // xuống sàn trước đã
 
+        if (Molt == Molt.Seek && _owner > 0 && _anchored == Count && _crouch <= 0 && !Dizzy) { LetGo(); return; } // sắp lột da: xuống sàn mà nằm
+
         if (_coiling && !_home && Skin == Skin.Snake) { LieDown(); return; }
 
         float target = _pause > 0 || _crouch > 0 ? 0 : _crawlSpeed * (1 + 0.18f * MathF.Sin(_time * 5));
@@ -574,6 +577,9 @@ public sealed partial class Snake
         else if (_home) target = _crawlSpeed * 3.5f;
         else if (_tight) target = _crawlSpeed * 3; // bị ép sát mép trên màn hình: bò nhanh ra chỗ khác cho khỏi che thanh tiêu đề
         target *= Dizzy || Begging && !_coiling ? 0 : 1 + (Config.FullSpeed - 1) * _heavy; // thấy mồi thì đứng chờ; chưa tiêu hết thì bò ì ạch
+        if (Molt == Molt.Rub) target = 0;
+        else if (Molt == Molt.Out && !_home) target *= 0.8f + 0.5f * MathF.Sin(_time * 3.4f); // rướn từng nhịp ra khỏi da cũ
+        else target *= 1 - 0.25f * Cloud;
         _speed += (target - _speed) * Math.Min(1, h * 7);
         double from = _head;
         if (!Stride(h, world) && !Advance(h, world)) return;
@@ -611,7 +617,7 @@ public sealed partial class Snake
             // Hết đường: nhảy, buông mình rơi, hoặc quay đầu.
             next = _trailBase + (_trail.Count - 1) * TrailStep;
             bool onFloor = world.TryGet(_owner, out var s) && s.IsScreen && _side == Side.Top;
-            if (Digesting && !_tight) TurnBack(world); // bụng nặng thì không nhảy
+            if ((Digesting || Molt != Molt.None) && !_tight) TurnBack(world); // bụng nặng thì không nhảy
             else if (!onFloor && Chance(0.5f)) { if (!QueueLeap(world)) LetGo(); }
             else TurnBack(world);
             break;
@@ -906,6 +912,7 @@ public sealed partial class Snake
                 _along[i] = i * _spacing;
                 _rise[i] = Wave(_head - i * _spacing) * RadiusAt(i);
             }
+            if (Molt == Molt.Rub) Nuzzle();
             return;
         }
 
@@ -936,6 +943,7 @@ public sealed partial class Snake
             if (_crouch <= 0) Launch(world);
             return;
         }
+        if (Molt != Molt.None) { _pause = 0; return; }
         if (_pause > 0) { _pause -= h; return; }
 
         _nextPause -= h;
@@ -1081,7 +1089,7 @@ public sealed partial class Snake
             {
                 if (w.Horizontal == horizontal || w.Tight) continue;
                 var wn = World.Normal(w.Side);
-                if ((int)(wn.X + wn.Y) != -_dir || _home && w.Owner > 0) continue; // đang về chỗ nghỉ thì không leo lên cửa sổ
+                if ((int)(wn.X + wn.Y) != -_dir || (_home || Molt != Molt.None) && w.Owner > 0) continue; // đang về chỗ nghỉ hay sắp lột da thì không leo lên cửa sổ
 
                 float ahead = (w.Line - _dir * clear - t) * _dir;
                 bool blocks = Math.Abs(w.Line - end) <= 4 || w.Owner < 0;

@@ -344,40 +344,63 @@ sealed class Podium : Control
     }
 }
 
-/// <summary>Từ hạng tư trở đi, cuộn bằng con lăn, kéo thanh bên phải hoặc phím mũi tên.</summary>
-sealed class RankList : Control
+/// <summary>Từ hạng tư trở đi.</summary>
+sealed class RankList : Roll
 {
-    RankLook _look = null!;
     List<Ranked>? _rows;
-    float _at;          // đang cuộn xuống bao nhiêu điểm ảnh
-    float _grab = -1;   // đang kéo thanh cuộn: chuột cách đầu thanh bao xa
 
-    public RankList()
-    {
-        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.Selectable, true);
-        AccessibleName = "Các hạng tiếp theo";
-    }
+    public RankList() => AccessibleName = "Các hạng tiếp theo";
+
+    protected override int Count => _rows?.Count ?? 0;
+    protected override string Empty => _rows == null ? "" : "Chưa có ai từ hạng tư trở đi.\nRủ bạn bè nuôi rắn cùng nhé!";
+    protected override void Row(Graphics g, Rectangle r, int i) => Look.Row(g, r, _rows![i]);
 
     public List<Ranked> Rows
     {
         set
         {
             _rows = value;
-            TabStop = Most > 0;
             AccessibleDescription = string.Join("; ", value.Select(p => $"Hạng {p.Rank}: {p.Name}, {RankPage.Age(p.Hours)}"));
-            Scroll(_at);
+            Refill();
         }
+    }
+}
+
+/// <summary>Danh sách các hàng cao bằng nhau, cuộn bằng con lăn, kéo thanh bên phải hoặc phím mũi tên.</summary>
+abstract class Roll : Control
+{
+    RankLook _look = null!;
+    float _at;          // đang cuộn xuống bao nhiêu điểm ảnh
+    float _grab = -1;   // đang kéo thanh cuộn: chuột cách đầu thanh bao xa
+
+    protected Roll()
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.Selectable, true);
+    }
+
+    protected RankLook Look => _look;
+    protected abstract int Count { get; }
+    /// <summary>Câu hiện ra khi chưa có hàng nào.</summary>
+    protected abstract string Empty { get; }
+    protected abstract void Row(Graphics g, Rectangle r, int i);
+    protected virtual void Dressed() { }
+
+    protected void Refill()
+    {
+        TabStop = Most > 0;
+        Scroll(_at);
     }
 
     public void Dress(RankLook look)
     {
         _at *= _look == null ? 1 : look.K / _look.K;
         _look = look;
+        Dressed();
         Scroll(_at);
     }
 
     int Step => _look.Px(50);
-    float Most => Math.Max(0, (_rows?.Count ?? 0) * Step - _look.Px(6) - Height);
+    float Most => Math.Max(0, Count * Step - _look.Px(6) - Height);
 
     void Scroll(float to)
     {
@@ -430,17 +453,17 @@ sealed class RankList : Control
     {
         var g = e.Graphics;
         g.Clear(RankPage.Paper);
-        if (_rows is not { Count: > 0 })
+        if (Count == 0)
         {
-            if (_rows != null) TextRenderer.DrawText(g, "Chưa có ai từ hạng tư trở đi.\nRủ bạn bè nuôi rắn cùng nhé!", _look.Small, ClientRectangle, RankPage.Faint, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            TextRenderer.DrawText(g, Empty, _look.Small, ClientRectangle, RankPage.Faint, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
             return;
         }
         int gap = _look.Px(6), wide = Width - _look.Px(12);
-        for (int i = (int)(_at / Step); i < _rows.Count; i++)
+        for (int i = (int)(_at / Step); i < Count; i++)
         {
             int y = (int)MathF.Round(i * Step - _at);
             if (y > Height) break;
-            _look.Row(g, new Rectangle(_look.Px(4), y, wide - _look.Px(4), Step - gap), _rows[i]);
+            Row(g, new Rectangle(_look.Px(4), y, wide - _look.Px(4), Step - gap), i);
         }
         if (Most > 0) Pill.FillRound(g, Thumb, _look.Px(5) / 2f, _grab >= 0 ? RankPage.Faint : Color.FromArgb(200, 206, 192));
     }

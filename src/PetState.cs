@@ -30,6 +30,17 @@ public sealed class PetState
     /// <summary>Số giờ cộng thêm hay bớt đi vì các bữa không phải cỡ vừa.</summary>
     public double Bonus { get; set; }
 
+    /// <summary>Lần lột da gần nhất thì đã lớn tới đâu, 0..1; và những lớp da đã lột, cũ trước mới sau.</summary>
+    public double ShedAt { get; set; }
+    public List<OldSkin> Skins { get; set; } = [];
+
+    /// <summary>Vừa lột da xong.</summary>
+    public void Shed()
+    {
+        ShedAt = Growth.Maturity(Grown);
+        Skins.Add(new OldSkin(DateTime.Now, ShedAt, Hours, SnakeColor, Pattern));
+    }
+
     /// <summary>Ăn xong một icon cỡ này.</summary>
     public void Ate(float icon)
     {
@@ -47,10 +58,16 @@ public sealed class PetState
             if (!double.IsFinite(Hours) || !double.IsFinite(Bonus) || Hours < 0 || Meals < 0) return false;
             if (SnakeColor is < 0 or > 0xFFFFFF) SnakeColor = null;
             if (!Enum.IsDefined(Pattern)) Pattern = default;
+            if (!double.IsFinite(ShedAt) || ShedAt is < 0 or > 1) ShedAt = 0;
+            Skins ??= [];
+            Skins.RemoveAll(s => s is null || !double.IsFinite(s.Grown) || !double.IsFinite(s.Hours) || !Enum.IsDefined(s.Pattern));
             return true;
         }
     }
 }
+
+/// <summary>Một lớp da đã lột: hôm nào, lúc đó lớn tới đâu (0..1), nuôi được mấy giờ, và đang mặc màu gì.</summary>
+public sealed record OldSkin(DateTime When, double Grown, double Hours, int? Color, [property: JsonConverter(typeof(JsonStringEnumConverter<Pattern>))] Pattern Pattern);
 
 /// <summary>Cả đàn rắn và những gì cần nhớ giữa các lần mở.</summary>
 public sealed class Nest
@@ -66,8 +83,8 @@ public sealed class Nest
     /// <summary>Cả đàn đang được cho ngủ ở góc màn hình.</summary>
     public bool Resting { get; set; }
 
-    /// <summary>Chỉ nằm trên desktop, dưới mọi cửa sổ khác.</summary>
-    public bool DesktopOnly { get; set; }
+    /// <summary>Chỉ nằm trên desktop, dưới mọi cửa sổ khác. Người mới thì tích sẵn.</summary>
+    public bool DesktopOnly { get; set; } = true;
 
     /// <summary>Có kêu khi thè lưỡi không.</summary>
     public bool Sound { get; set; } = true;
@@ -136,6 +153,7 @@ public sealed class Nest
             string text = File.ReadAllText(path);
             var nest = JsonSerializer.Deserialize<Nest>(text);
             if (nest == null) return null;
+            if (!text.Contains("\"DesktopOnly\"")) nest.DesktopOnly = false; // lưu từ trước khi có ô này: rắn vẫn leo cửa sổ như họ đang quen
             if (!text.Contains("\"Snakes\""))
             {
                 // Bản lưu cũ chỉ có một con, ghi thẳng ở ngoài: đưa nó vào làm con đầu đàn.
@@ -152,9 +170,9 @@ public sealed class Nest
     }
 
     /// <summary>Cất một con không nuôi nữa vào file riêng; đổi tên file đó thành save.json là nuôi lại được.</summary>
-    internal static void PutAway(SavedSnake snake)
+    internal static void PutAway(SavedSnake snake, PetState? whole = null)
     {
-        var nest = new Nest { Snakes = [snake.ToState()], RankName = snake.RankName };
+        var nest = new Nest { Snakes = [whole ?? snake.ToState()], RankName = snake.RankName };
         nest.Seal = SnakePet.Seal.Of(nest.Snakes);
         try { File.WriteAllText(Path.Combine(AppContext.BaseDirectory, $"save.{DateTime.Now:yyyyMMdd-HHmmss}.json"), JsonSerializer.Serialize(nest)); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }

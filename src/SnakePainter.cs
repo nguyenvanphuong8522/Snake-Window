@@ -104,6 +104,7 @@ sealed unsafe partial class SnakePainter : IDisposable
         canvas.Reserve(w, h);
 
         Dye(snake.Skin, snake.Age);
+        Wear(snake.Cloud, snake.Fresh);
         for (int i = 0; i < _snakeShape.Length; i++) _snakeShape[i] = Vector3.Lerp(SnakeYoung[i], SnakeOld[i], _age);
         _scale = snake.BodyScale;
         _edge = Math.Max(_scale, 0.75f * snake.Scale);
@@ -253,12 +254,12 @@ sealed unsafe partial class SnakePainter : IDisposable
     uint[] _body = [];
     bool _kept; // _body đang chứa đúng dáng ghi trong _pose
     readonly float[] _pose = new float[Points * 3 + Snake.Count];
-    (int, int, bool, bool, float, float, float, float, Skin, Pattern, int?) _guise;
+    (int, int, bool, bool, float, float, float, float, Skin, Pattern, int?, float, float, Vector4) _guise;
 
     /// <summary>Thân có còn y như lần vẽ trước không; khác thì ghi lại dáng mới để lần sau so.</summary>
     bool Still(Snake snake, int w, int h)
     {
-        var guise = (w, h, _front, snake.Behind.Contains(true), _hood, _scale, _age, _headRadius, _skin, Pattern, Paintjob);
+        var guise = (w, h, _front, snake.Behind.Contains(true), _hood, _scale, _age, _headRadius, _skin, Pattern, Paintjob, _film, _torn, _back);
         bool same = guise == _guise;
         for (int i = 0; i < Points && same; i++)
             same = Math.Abs(_p[i].X - _pose[i * 3]) + Math.Abs(_p[i].Y - _pose[i * 3 + 1]) + Math.Abs(_radius[i] - _pose[i * 3 + 2]) < 0.01f;
@@ -285,10 +286,11 @@ sealed unsafe partial class SnakePainter : IDisposable
     }
 
     /// <summary>Một khúc thân nằm ngang bo tròn hai đầu, để cho xem trước vân da.</summary>
-    public static Bitmap Sample(Pattern pattern, int? color, float age, int w, int h)
+    public static Bitmap Sample(Pattern pattern, int? color, float age, int w, int h, float cloud = 0)
     {
         using var painter = new SnakePainter { Paintjob = color, Pattern = pattern };
         painter.Dye(Skin.Snake, age);
+        painter.Wear(cloud, 0);
         float r = h / 2f;
         (painter._spacing, painter._headRadius, painter._scale, painter._edge) = (9, 6.5f, 13f / h, Math.Max(1, h / 20f));
         Array.Fill(painter._roll, -1);
@@ -663,6 +665,7 @@ sealed unsafe partial class SnakePainter : IDisposable
                 x = -_along[i] * _spacing / _headRadius;
             }
             _radius[i] = Thickness(snake, shape, x, Math.Max(0, _along[i]));
+            if (_crumple > 0) _radius[i] *= 1 - _crumple * (0.1f + 0.06f * MathF.Sin(i * 0.9f) + 0.04f * MathF.Sin(i * 2.3f + 1));
             if (_hood > 0 && i >= Front) _radius[i] += Math.Max(0, HoodAt(_along[i]) * Math.Max(snake.Radius, 0.85f * _headRadius) - _radius[i]) * _hood;
             if (_skin == Skin.Worm || snake.SwellAt(_along[i]) is not (> 0.05f and var swell)) continue;
             // Cổ phình đều ra hai bên; còn ở đầu thì sọ giữ nguyên, chỉ phần họng ở phía bụng căng ra.
@@ -723,6 +726,12 @@ sealed unsafe partial class SnakePainter : IDisposable
         g.RotateTransform(MathF.Atan2(_facing.Y, _facing.X) * 180 / MathF.PI);
         g.ScaleTransform(_headRadius * Tipped, _headRadius * Flip); // +X là phía mũi, +Y là phía lưng, đơn vị là bán kính đầu
 
+        if (Husk)
+        {
+            HuskFace(g);
+            g.Restore(saved);
+            return;
+        }
         bool scared = snake.Mode is Mode.Held or Mode.Falling;
         bool asleep = snake.Asleep && !snake.Begging;
         float gape = _jaw;
@@ -908,6 +917,7 @@ sealed unsafe partial class SnakePainter : IDisposable
         Oval(g, Amber, ex, ey, eye, eye);
         Oval(g, Pupil, ex + 0.02f, ey, eye * (0.6f - 0.32f * _age), eye * (0.75f + 0.17f * _age));
         if (_age < 0.6f) Oval(g, Color.White, ex + eye * 0.25f, ey + eye * 0.35f, eye * 0.2f, eye * 0.2f);
+        if (_film > 0) EyeCap(g, ex, ey, eye + 0.07f, _film);
         if (_age > 0.25f) Line(g, Ink, 0.16f * _age, ex - 0.42f, ey + eye + 0.1f, ex + 0.42f, ey + eye + (scared ? 0.1f : -0.06f));
         Oval(g, Ink, nose, _snakeShape[0].Z + 0.18f, 0.08f, 0.06f); // lỗ mũi
     }

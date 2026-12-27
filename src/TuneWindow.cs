@@ -118,6 +118,7 @@ sealed class TuneWindow : Form
         x = Px(12);
         Add("Về số trong mã nguồn", 160, 72, Undo);
         _write = Add("Ghi vào mã nguồn", 160, 72, Write);
+        Add("Lột da ngay", 106, 72, () => { _keeper.Chosen.ShedNow(); Say("Da đục dần trong 4 giây, rồi nó xuống sàn lột."); });
         _say = new Label { Bounds = new Rectangle(Px(12), Px(106), Px(446), Px(24)), ForeColor = Color.FromArgb(112, 122, 110), Text = "Kéo là đổi ngay. Rắn ở đây là rắn thử, không đụng tới rắn bạn đang nuôi." };
         foot.Controls.Add(_say);
         Fill();

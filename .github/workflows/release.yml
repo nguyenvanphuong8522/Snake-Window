@@ -37,14 +37,16 @@ jobs:
           **Cài đặt:** tải `Snake-Setup.exe` bên dưới rồi chạy. Đang có bản cũ thì nó tự thay bằng bản mới và giữ nguyên dữ liệu nuôi.
 
           **Có gì mới**
+          - Rắn biết lột da: cứ lớn thêm 5% thì da đục dần, nó duỗi ra sàn, cọ mõm rồi trườn ra với màu tươi hơn, để lại lớp da cũ. Bấm vào lớp da để cất.
+          - Nút "Da đã lột" trong cửa sổ chính: xem lại từng lớp da, lột ngày nào, lúc đó rắn lớn tới đâu.
           - Nắm rắn lên có sức nặng: thân trễ theo tay, rắn càng to càng ì và ném càng gần.
           - Rắn to bò và ăn mượt hơn hẳn, tốn ít CPU và RAM hơn.
-          - Cú nuốt cuối gọn hơn: há rộng, đớp nốt rồi ngửa đầu nuốt ực.
+          - Cuốn icon nhanh hơn; cú nuốt cuối thong thả hơn: há rộng, đớp nốt rồi ngửa đầu nuốt ực. Lúc no bò chậm hơn.
           - Sửa lỗi bấm icon mà không thấy cửa sổ: khi cửa sổ bị cất ra ngoài màn hình, hoặc bị một phần mềm "luôn trên cùng" che mất.
           - Hiện số phiên bản trên tiêu đề cửa sổ.
           - Sửa vệt da dính giữa cằm và thân khi rắn há miệng cúi xuống ăn; cổ vòng rộng hơn, vân da liền hơn chỗ cuốn icon.
           - Rắn rơi nhanh hơn, nuốt nhanh hơn một chút, thè lưỡi lâu hơn, tiếng xì nhỏ lại, tiếng va đập rõ hơn.
-          - Thêm ô tích "Chỉ hiện ngoài desktop": rắn nằm dưới mọi cửa sổ, bấm Win + D là thấy. Mặc định không tích.
+          - Thêm ô tích "Chỉ hiện ngoài desktop": rắn nằm dưới mọi cửa sổ, bấm Win + D là thấy. Người mới cài thì ô này tích sẵn, bỏ tích để rắn leo lên các cửa sổ.
           - Đăng ký, đăng nhập nằm ngay trong cửa sổ chính, có nút quay lại.
           - Dáng ngủ mới: khoanh một vòng, dựng cổ và bành mang như hổ mang.
           - Cuốn icon không còn đi xuyên qua icon: đầu và thân vòng hẳn ra sau rồi mới ló ra.

@@ -381,7 +381,14 @@ sealed unsafe partial class SnakePainter
         color = new Tone(Min(color.B * light, full), Min(color.G * light, full), Min(color.R * light, full));
 
         Reals cover = Unit(Create(0.5f) - edge), inner = Unit(Create(0.5f - _edge) - edge);
-        color = ((Tone)Edge).To(color, inner) * cover;
+        color = ((Tone)Edge).To(color, inner);
+        if (_film > 0)
+        {
+            var film = Film(edge, radius, along, across, around, out var thick);
+            if (Husk) (color, cover) = (film, cover * Unit(thick));
+            else color = color.To(film, Unit(thick) * _film);
+        }
+        color *= cover;
         Ints under = Load((int*)pixels), low = Create(255);
         Reals rest = Reals.One - cover, round = Create(0.5f);
         Ints Channel(Reals value, int shift) => ShiftLeft(ConvertToInt32(Floor(Min(value + ConvertToSingle(ShiftRightLogical(under, shift) & low) * rest + round, full))), shift);

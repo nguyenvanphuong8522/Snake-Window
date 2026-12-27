@@ -181,6 +181,18 @@ sealed partial class Keeper : ApplicationContext
     public bool Audible => _audible && _nest.Sound && !_covered;
     bool _audible;
 
+    /// <summary>Có người đang ngồi trước máy và thấy được con rắn đang thức.</summary>
+    public bool Watched => !_hidden && !_covered && !_asleep && !_nest.Resting && Away() < 60;
+
+    /// <summary>Một con vừa lột da: lưu lại ngay, lần đầu thì chỉ cho biết lớp da cũ để làm gì.</summary>
+    public void Shed(PetWindow pet)
+    {
+        Save();
+        _panel?.Reload();
+        if (pet.State.Skins.Count == 1)
+            _tray.ShowBalloonTip(8000, MainWindow.AppName, "Rắn đang lột da lần đầu. Bấm vào lớp da cũ để cất đi, xem lại ở nút \"Da đã lột\" trong cửa sổ chính.", ToolTipIcon.None);
+    }
+
     /// <summary>Bao nhiêu giây rồi không ai chạm chuột hay bàn phím.</summary>
     static float Away()
     {
@@ -408,7 +420,7 @@ sealed partial class Keeper : ApplicationContext
         if (_nest.Introduced) return;
         _nest.Introduced = true;
         Save();
-        _tray.ShowBalloonTip(6000, MainWindow.AppName, "Rắn vẫn ở ngoài màn hình. Bấm icon này để mở lại cửa sổ.", ToolTipIcon.None);
+        _tray.ShowBalloonTip(6000, MainWindow.AppName, (_nest.DesktopOnly ? "Rắn vẫn ở ngoài desktop, bấm Win + D để xem." : "Rắn vẫn ở ngoài màn hình.") + " Bấm icon này để mở lại cửa sổ.", ToolTipIcon.None);
     }
 
     /// <summary>Mở cửa sổ nhỏ chọn màu cho con đang xem; nó đổi màu theo ngay trong lúc chọn.</summary>
