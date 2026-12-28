@@ -328,7 +328,9 @@ sealed class Podium : Control
         for (int y = top; y < Math.Min(snake.Height, top + r); y++)
             for (int x = 0; x < snake.Width; x++)
                 if (snake.GetPixel(x, y).A > 128) (left, right) = (Math.Min(left, x), Math.Max(right, x));
-        float half = r * 1.25f, tall = r * 1.7f, middle = (left + right + 1) / 2f;
+        float middle = (left + right + 1) / 2f;
+        r *= 2; // từ đây r là cỡ của vương miện
+        float half = r * 1.25f, tall = r * 1.7f;
         int more = Math.Max(0, (int)MathF.Ceiling(tall + r * 0.6f) - top);
         var picture = new Bitmap(snake.Width, snake.Height + more, snake.PixelFormat);
         using (snake)
@@ -336,7 +338,7 @@ sealed class Podium : Control
         {
             g.DrawImageUnscaled(snake, 0, more);
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.TranslateTransform(middle, top + more + r * 0.42f); // ấn xuống trán một chút cho khỏi lơ lửng
+            g.TranslateTransform(middle, top + more + r * 0.17f); // ấn xuống trán một chút cho khỏi lơ lửng
             using var line = new Pen(Color.FromArgb(120, 74, 16), Math.Max(1, r * 0.16f)) { LineJoin = LineJoin.Round };
             using var gold = new SolidBrush(Color.FromArgb(255, 200, 56));
             using var shine = new SolidBrush(Color.FromArgb(255, 232, 140));
