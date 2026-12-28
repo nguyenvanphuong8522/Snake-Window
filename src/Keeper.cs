@@ -372,6 +372,7 @@ sealed partial class Keeper : ApplicationContext
     {
         if (_panel == null) _front.Watch(_panel = new MainWindow(this, _icon));
         BringUp(_panel);
+        _panel.AskForNews();
     }
 
     /// <summary>

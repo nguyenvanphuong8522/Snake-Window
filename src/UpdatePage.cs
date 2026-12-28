@@ -104,7 +104,7 @@ sealed class UpdatePage : Panel
         }
         (_busy, _done) = (false, -1);
         Invalidate(_bar);
-        if (error == Release.Trouble.Missing) { _keeper.Unlock(); return; } // lỗi của bản mới, không bắt người chơi chịu
+        if (error == Release.Trouble.Missing) { Release.Forget(); _keeper.Unlock(); return; } // lỗi của bản mới, không bắt người chơi chịu
         _go.Text = "Thử lại";
         _go.Enabled = _web.Visible = true;
         Say(error == Release.Trouble.Install ? "Chưa cài được bản mới.\nBạn thử lại, hoặc tải về rồi tự chạy." : "Chưa tải được bản mới, bạn xem lại mạng nhé.\nLát nữa app tự thử lại.", true);

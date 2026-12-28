@@ -95,13 +95,13 @@ sealed class MainWindow : Form
         _clock.Tick += (_, _) => Tick();
         Arrange(DeviceDpi / 96f);
         Reload();
-        AskForNews();
     }
 
-    /// <summary>Có bản mới thì tự cập nhật rồi mới chơi tiếp. Chỉ hỏi lúc mở chương trình; không hỏi được, chẳng hạn mất mạng, thì cứ chơi.</summary>
-    async void AskForNews()
+    /// <summary>Có bản mới thì tự cập nhật rồi mới chơi tiếp. Hỏi mỗi lần mở cửa sổ này; không hỏi được, chẳng hạn mất mạng, thì cứ chơi.</summary>
+    public async void AskForNews()
     {
-        if (await Release.Newer is not { } latest || IsDisposed) return;
+        if (_page != null || _keeper.Locked || await Release.Newer() is not { } latest) return;
+        if (IsDisposed || _page != null || _keeper.Locked || _keeper.InArena) return; // đang chơi trong sân, đang đăng ký dở thì để lần mở sau
         var page = new UpdatePage(_keeper, latest, _k);
         Open(page, "Cập nhật"); // trước khi khoá, vì khoá rồi thì không đóng được trang đang mở
         _keeper.Lock();
@@ -386,6 +386,12 @@ sealed class MainWindow : Form
     }
 
     // ------------------------------------------------------------------ mở, đóng
+
+    protected override void OnActivated(EventArgs e)
+    {
+        base.OnActivated(e);
+        AskForNews(); // bung lên từ taskbar thì không qua ShowPanel
+    }
 
     protected override void OnVisibleChanged(EventArgs e)
     {

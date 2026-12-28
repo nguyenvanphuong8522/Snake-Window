@@ -2,14 +2,28 @@ using System.Diagnostics;
 
 namespace SnakePet;
 
-/// <summary>Xem trên GitHub đã có bản mới chưa. Chỉ hỏi một lần mỗi lần mở chương trình, và không gửi đi thông tin gì về người chơi.</summary>
+/// <summary>Xem trên GitHub đã có bản mới chưa. Hỏi mỗi lần mở cửa sổ chính, và không gửi đi thông tin gì về người chơi.</summary>
 static class Release
 {
     internal static string Home = "https://github.com/nguyenvanphuong8522/Snake-Window/releases/latest";
-    static readonly Lazy<Task<Version?>> _newer = new(() => Task.Run(Look)); // ở luồng khác, để cửa sổ hiện ra không bị khựng
+    internal static int AskEvery = 60_000; // mở cửa sổ liên tục thì cũng không hỏi dồn
+    static Task<Version?>? _asked;
+    static long _askedAt;
 
-    /// <summary>Số của bản mới hơn bản đang chạy; null là đang mới nhất rồi, hoặc không hỏi được.</summary>
-    public static Task<Version?> Newer => _newer.Value;
+    /// <summary>
+    /// Số của bản mới hơn bản đang chạy; null là đang mới nhất rồi, hoặc không hỏi được. Con rắn hay chạy suốt mấy ngày,
+    /// nên hỏi một lần lúc bật máy là chưa đủ. Chỉ gọi từ luồng giao diện.
+    /// </summary>
+    public static Task<Version?> Newer()
+    {
+        bool known = _asked is { IsCompleted: false } or { IsCompletedSuccessfully: true, Result: not null };
+        if (_asked != null && (known || Environment.TickCount64 - _askedAt < AskEvery)) return _asked;
+        _askedAt = Environment.TickCount64;
+        return _asked = Task.Run(Look); // ở luồng khác, để cửa sổ hiện ra không bị khựng
+    }
+
+    /// <summary>Bản đó không tải được từ GitHub: coi như chưa có, lát nữa hỏi lại.</summary>
+    public static void Forget() => (_asked, _askedAt) = (Task.FromResult<Version?>(null), Environment.TickCount64);
 
     static async Task<Version?> Look()
     {

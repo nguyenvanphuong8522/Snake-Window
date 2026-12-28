@@ -37,12 +37,7 @@ jobs:
           **Cài đặt:** tải `Snake-Setup.exe` bên dưới rồi chạy. Đang có bản cũ thì nó tự thay bằng bản mới và giữ nguyên dữ liệu nuôi.
 
           **Có gì mới**
-          - Mở app thấy bản mới thì nó tự tải, tự cài rồi mở lại, không phải bấm gì.
-          - Phải đăng nhập mới lên bảng xếp hạng và vào đấu trường được. Đăng ký ngay trên máy đang nuôi thì rắn, tên và điểm vẫn giữ nguyên. Nuôi rắn ngoài desktop thì không cần tài khoản.
-          - Bảng xếp hạng xếp theo chiều dài thay cho giờ nuôi. Bấm vào một con để xem thêm: đã nuôi bao lâu, ăn mấy bữa, ở đấu trường ra sao.
-          - Đấu trường: rắn khác hiện gần đúng chỗ đang đứng thật, không còn trễ một nhịp.
-          - Đấu trường: va chạm đúng với những gì đang thấy, mũi rắn không còn lún sâu vào thân con khác rồi mới chết.
-          - Đấu trường: ngoặt nhanh không còn bị cảm giác trượt đi, khung nhìn giữ đầu rắn ở giữa.
+          - Để rắn chạy nhiều ngày vẫn biết có bản mới: mỗi lần mở cửa sổ app là nó hỏi lại, không cần thoát rồi mở lại nữa.
 
           **Lưu ý**
           - Cần Windows 10 hoặc 11 (64-bit), không phải cài thêm gì khác.
