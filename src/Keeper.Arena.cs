@@ -25,6 +25,7 @@ sealed partial class Keeper
             _last = System.Diagnostics.Stopwatch.GetTimestamp();
             Wake();
             window?.BeginInvoke(window.Dispose);
+            if (_panel is { Visible: true }) _panel.AskForNews(); // trong lúc chơi có bản mới thì đã phải để lại
         };
         _front.Watch(_arena);
         CheckFullscreen();

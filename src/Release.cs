@@ -9,21 +9,22 @@ static class Release
     internal static int AskEvery = 60_000; // mở cửa sổ liên tục thì cũng không hỏi dồn
     static Task<Version?>? _asked;
     static long _askedAt;
+    static volatile bool _failed; // lần hỏi gần nhất không nối được
 
     /// <summary>
     /// Số của bản mới hơn bản đang chạy; null là đang mới nhất rồi, hoặc không hỏi được. Con rắn hay chạy suốt mấy ngày,
-    /// nên hỏi một lần lúc bật máy là chưa đủ. Chỉ gọi từ luồng giao diện.
+    /// nên hỏi một lần lúc bật máy là chưa đủ. eager là người chơi vừa bấm nút nên hỏi lại sớm hơn. Chỉ gọi từ luồng giao diện.
     /// </summary>
-    public static Task<Version?> Newer()
+    public static Task<Version?> Newer(bool eager = false)
     {
         bool known = _asked is { IsCompleted: false } or { IsCompletedSuccessfully: true, Result: not null };
-        if (_asked != null && (known || Environment.TickCount64 - _askedAt < AskEvery)) return _asked;
+        if (_asked != null && (known || Environment.TickCount64 - _askedAt < (eager || _failed ? Math.Min(AskEvery, 5000) : AskEvery))) return _asked;
         _askedAt = Environment.TickCount64;
         return _asked = Task.Run(Look); // ở luồng khác, để cửa sổ hiện ra không bị khựng
     }
 
     /// <summary>Bản đó không tải được từ GitHub: coi như chưa có, lát nữa hỏi lại.</summary>
-    public static void Forget() => (_asked, _askedAt) = (Task.FromResult<Version?>(null), Environment.TickCount64);
+    public static void Forget() => (_asked, _askedAt, _failed) = (Task.FromResult<Version?>(null), Environment.TickCount64, false);
 
     static async Task<Version?> Look()
     {
@@ -36,12 +37,13 @@ static class Release
             using var web = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(12) };
             using var request = new HttpRequestMessage(HttpMethod.Head, Home);
             using var answer = await web.SendAsync(request);
+            _failed = false;
             string tag = answer.Headers.Location?.OriginalString.Split('/')[^1] ?? "";
             if (tag.StartsWith('v') && Version.TryParse(tag[1..], out var latest) && latest.Build >= 0 && latest > typeof(Release).Assembly.GetName().Version) return latest;
             Tidy();
             return null;
         }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { return null; }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { _failed = true; return null; }
 #endif
     }
 

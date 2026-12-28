@@ -37,10 +37,8 @@ jobs:
           **Cài đặt:** tải `Snake-Setup.exe` bên dưới rồi chạy. Đang có bản cũ thì nó tự thay bằng bản mới và giữ nguyên dữ liệu nuôi.
 
           **Có gì mới**
-          - Rắn dài không giới hạn: nuôi càng lâu càng dài, chậm dần nhưng không dừng ở 5 m nữa. Từ 5 m trở lên chỉ dài thêm chứ không mập thêm.
-          - Đấu trường: rắn thon và dài hơn, đầu bám theo con trỏ chuột mượt hơn.
-          - Thanh lớn lên chạy từ mét đang có tới mét kế tiếp.
-          - Phải cập nhật lên bản này mới vào được đấu trường.
+          - Bấm Đấu trường hoặc Xếp hạng thì app xem có bản mới không, có là tự cập nhật.
+          - Sửa lỗi có lúc mở app mà không tự tải bản mới.
 
           **Lưu ý**
           - Cần Windows 10 hoặc 11 (64-bit), không phải cài thêm gì khác.

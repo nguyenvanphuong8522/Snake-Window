@@ -64,7 +64,7 @@ sealed class MainWindow : Form
         _rest = new RestSwitch(_scene);
         _rest.Click += (_, _) => { _keeper.ToggleRest(); Reload(); };
         _scene.Controls.Add(_rest);
-        _arena = AddPill("Đấu trường", () => _keeper.ShowArena());
+        _arena = AddPill("Đấu trường", () => RenewThen(_keeper.ShowArena));
         _arena.Fill = Leaf;
         _arena.ForeColor = Color.White;
         _arena.Swords = true;
@@ -104,7 +104,7 @@ sealed class MainWindow : Form
         _scene.MouseDown += (_, _) => EndName(true, false);
         _home.MouseDown += (_, _) => EndName(true, false);
         _scene.Controls.AddRange([_naming, _tag]);
-        _ranks = AddPill("Xếp hạng", () => _keeper.ShowRanking());
+        _ranks = AddPill("Xếp hạng", () => RenewThen(() => _keeper.ShowRanking()));
         _ranks.Trophy = true;
         _account = AddPill("Tài khoản", () => _keeper.ShowAccount());
         _account.Person = true;
@@ -118,15 +118,36 @@ sealed class MainWindow : Form
     }
 
     /// <summary>Có bản mới thì tự cập nhật rồi mới chơi tiếp. Hỏi mỗi lần mở cửa sổ này; không hỏi được, chẳng hạn mất mạng, thì cứ chơi.</summary>
-    public async void AskForNews()
+    public async void AskForNews() => await Renew(false);
+
+    /// <summary>Trả về true nếu phải cập nhật, tức là đừng mở gì khác nữa.</summary>
+    async Task<bool> Renew(bool eager)
     {
-        if (_page != null || _keeper.Locked || await Release.Newer() is not { } latest) return;
-        if (IsDisposed || _page != null || _keeper.Locked || _keeper.InArena) return; // đang chơi trong sân, đang đăng ký dở thì để lần mở sau
+        bool Busy() => _page is AccountPage || _keeper.InArena; // đang chơi trong sân, đang đăng ký dở thì để lúc xong
+        if (IsDisposed || _keeper.Locked) return true;
+        if (Busy() || await Release.Newer(eager) is not { } latest) return false;
+        if (IsDisposed || _keeper.Locked) return true;
+        if (Busy()) return false;
         var page = new UpdatePage(_keeper, latest, _k);
         Open(page, "Cập nhật"); // trước khi khoá, vì khoá rồi thì không đóng được trang đang mở
         _keeper.Lock();
         page.Begin();
+        return true;
     }
+
+    /// <summary>Sắp vào chỗ cần tới máy chủ: có bản mới thì cập nhật đã. Mạng chậm thì chỉ chờ một chút rồi cứ mở.</summary>
+    async void RenewThen(Action go)
+    {
+        if (_renewing) return;
+        _renewing = true;
+        var renew = Renew(true);
+        await Task.WhenAny(renew, Task.Delay(3000));
+        _renewing = false;
+        if (renew.IsCompletedSuccessfully && renew.Result || IsDisposed || _keeper.Locked) return;
+        go();
+        if (!IsDisposed) Reload();
+    }
+    bool _renewing;
 
     Label AddLabel(string text, Color color)
     {
@@ -388,7 +409,7 @@ sealed class MainWindow : Form
     public void ShowBoard(bool forArena = false)
     {
         if (_page is RankPage || _keeper.Locked) return;
-        var board = new RankPage(_keeper, GoHome, _k, forArena);
+        var board = new RankPage(_keeper, Back, _k, forArena);
         Open(board, "Bảng xếp hạng");
         board.Select();
         _ = board.Look();
@@ -397,7 +418,7 @@ sealed class MainWindow : Form
     public void ShowAccount(string? why = null, Action? then = null)
     {
         if (_page is AccountPage && then == null || _keeper.Locked) return;
-        var account = new AccountPage(_keeper, GoHome, _k, why, then);
+        var account = new AccountPage(_keeper, Back, _k, why, then);
         Open(account, "Tài khoản");
         account.Open();
     }
@@ -405,7 +426,7 @@ sealed class MainWindow : Form
     public void ShowSkins()
     {
         if (_page is SkinPage || _keeper.Locked) return;
-        var skins = new SkinPage(_keeper, GoHome, _k);
+        var skins = new SkinPage(_keeper, Back, _k);
         Open(skins, "Da đã lột");
         skins.Select();
     }
@@ -419,6 +440,13 @@ sealed class MainWindow : Form
         _home.Visible = false;
         Text = title;
         Run();
+    }
+
+    /// <summary>Người chơi bấm quay về; lúc nãy đang dở trang kia mà có bản mới thì giờ cập nhật.</summary>
+    void Back()
+    {
+        GoHome();
+        AskForNews();
     }
 
     /// <summary>Đóng trang đang mở, quay về màn hình chính.</summary>
@@ -443,7 +471,7 @@ sealed class MainWindow : Form
     {
         if (base.ProcessCmdKey(ref msg, key)) return true;
         if (key != (Keys.Alt | Keys.Left) || _page == null) return false;
-        GoHome();
+        Back();
         return true;
     }
 
