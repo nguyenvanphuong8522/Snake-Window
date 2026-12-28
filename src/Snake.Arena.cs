@@ -19,10 +19,13 @@ sealed partial class Snake
     /// <summary>Vừa ăn thêm hay vừa gầy đi: mặt mũi cũng già trẻ theo.</summary>
     public void Ripen(float age) => Age = age;
 
-    /// <summary>Đặt cả con vào dáng mới. Phải chép đủ Count đốt vào Lie trước; bulk là cỡ rắn nhân mức phóng to.</summary>
-    public void Lay(float bulk, float time, bool hurt)
+    /// <summary>Dài ra thì thêm đốt chứ các đốt không giãn, để vân da vẫn đều.</summary>
+    public void Links(int count) => SetCount(count + 1);
+
+    /// <summary>Đặt cả con vào dáng mới. Phải chép đủ Count đốt vào Lie trước; thick là bề dày so với con cỡ 1, spacing là khoảng cách giữa hai đốt, đều đã phóng to.</summary>
+    public void Lay(float thick, float spacing, float time, bool hurt)
     {
-        SetSize(bulk);
+        (_length, _wantLength, _size, _spacing, _radius) = (thick, thick, thick, spacing, PlainRadius * thick);
         Array.Clear(_roll); // lưng hướng lên trời
         _time = time;
         _dizzy = hurt ? 1 : 0;

@@ -15,8 +15,8 @@ sealed record SavedSnake(double Hours, int Meals, double Bonus, int? Color, stri
         var state = new PetState { Hours = Hours, Meals = Meals, Bonus = Bonus, Arena = Arena, SnakeColor = Color, Pattern = Enum.TryParse<Pattern>(Pattern, out var p) ? p : default };
         if (!state.Valid) return new PetState();
         // Tài khoản không ghi lần lột da gần nhất: coi như đã lột ở mốc vừa qua, để sang máy khác nó không lột lại ngay.
-        double step = Config.ShedEvery / 100.0;
-        state.ShedAt = Math.Floor(Growth.Maturity(state.Grown) / step) * step;
+        double more = Growth.LengthAt(state.Grown) - Config.NewbornSize, step = Growth.ShedStep;
+        state.ShedGrown = Growth.HoursTo(Config.NewbornSize + Math.Floor(more / step) * step);
         return state;
     }
 

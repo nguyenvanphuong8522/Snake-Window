@@ -10,19 +10,19 @@ static class Config
 {
     // Lớn lên
     [Tune("Lớn lên (máy chủ cũng dùng, phải ra bản mới)", "Cỡ lúc mới nở", 0.4, 3, 0.05)] public static double NewbornSize = 1;      // 1 là cỡ chuẩn
-    [Tune("Lớn lên (máy chủ cũng dùng, phải ra bản mới)", "Cỡ tối đa", 1, 5, 0.05)] public static double AdultSize = 5;
-    [Tune("Lớn lên (máy chủ cũng dùng, phải ra bản mới)", "Số giờ để lớn được 63%", 1, 100, 1)] public static double GrowHours = 100;
+    [Tune("Lớn lên (máy chủ cũng dùng, phải ra bản mới)", "Dài tới mấy mét thì thôi dày thêm", 1, 5, 0.05)] public static double AdultSize = 5;
+    [Tune("Lớn lên (máy chủ cũng dùng, phải ra bản mới)", "Số to thì lớn chậm", 1, 100, 1)] public static double GrowHours = 100; // nuôi chừng này giờ thì dài 3,77 m, rồi chậm dần mà không dừng; xem Growth.LengthAt
     [Tune("Lớn lên (máy chủ cũng dùng, phải ra bản mới)", "Một bữa bằng mấy giờ nuôi", 0, 5, 0.05)] public static double MealHours = 0.1; // tính cho icon cỡ vừa
 
     // Lột da
-    [Tune("Lột da", "Lớn thêm mấy % thì lột một lần", 1, 30, 1)] public static float ShedEvery = 5f; // tính theo số % hiện trong cửa sổ
+    [Tune("Lột da", "Dài thêm mấy % thì lột một lần", 1, 30, 1)] public static float ShedEvery = 5f; // 100% là quãng từ mới nở tới lúc thôi dày thêm, tức 4 m
     [Tune("Lột da", "Da đục dần trong mấy giây", 1, 1800, 1)] public static float ShedCloudy = 120f; // nhanh nhất là chừng này
     [Tune("Lột da", "Cọ mõm mấy giây trước khi chui ra", 1.5, 15, 0.5)] public static float ShedRub = 4f;
     [Tune("Lột da", "Da cũ nằm lại mấy phút rồi tự cất", 0.2, 120, 0.1)] public static float HuskMinutes = 5f;
 
     // Sức ăn
     [Tune("Sức ăn", "Ăn nhiều nhất mấy icon", 1, 6, 1)] public static int MostIcons = 3;        // con mới nở ăn 1 cái là no
-    [Tune("Sức ăn", "Lớn tới đâu thì ăn được 2", 0, 1, 0.01)] public static double SecondAt = 0.35; // số % hiện trong cửa sổ, 0.2 là 20%
+    [Tune("Sức ăn", "Lớn tới đâu thì ăn được 2", 0, 1, 0.01)] public static double SecondAt = 0.35; // mức trưởng thành: nuôi 43 giờ là 0,35, 120 giờ là 0,7
     [Tune("Sức ăn", "Lớn tới đâu thì ăn nhiều nhất", 0, 1, 0.01)] public static double ThirdAt = 0.7;
     [Tune("Sức ăn", "Tốc độ trôi xuống bụng", 0.1, 4, 0.05)] public static float SlideSpeed = 0.7f; // đốt thân mỗi giây; số nhỏ thì trôi chậm
     [Tune("Sức ăn", "Bao nhiêu giây thì tiêu hết", 5, 300, 1)] public static float DigestSeconds = 60; // tiêu xong thì icon hiện lại
@@ -58,6 +58,8 @@ static class Config
     [Tune("Luật đấu trường", "Nghỉ mấy giây thì sức đầy lại", 1, 30, 0.5)] public static float ArenaRest = 6f;
     [Tune("Luật đấu trường", "Vòng quẹo rộng cỡ nào", 5, 60, 1)] public static float ArenaTurn = 14f; // số nhỏ thì quẹo gắt
     [Tune("Luật đấu trường", "Rắn lớn thì quẹo rộng thêm", 0, 40, 1)] public static float ArenaTurnGrow = 11f; // nhân với cỡ rắn
+    [Tune("Luật đấu trường", "Thân dày cỡ nào (1 là như ngoài desktop)", 0.4, 1.5, 0.05)] public static float ArenaThick = 0.9f; // con mới nở; con lớn thì thon hơn nữa
+    [Tune("Luật đấu trường", "Thân dài gấp mấy lần ngoài desktop", 0.5, 3, 0.05)] public static float ArenaLong = 1.1f;
     [Tune("Luật đấu trường", "Chết thì chờ mấy giây", 3, 120, 1)] public static float ArenaWait = 20f;
     [Tune("Luật đấu trường", "Vừa vào được che mấy giây", 0, 10, 0.5)] public static float ArenaShield = 3f;
     [Tune("Luật đấu trường", "Chết mất mấy phần giờ nuôi", 0, 0.3, 0.01)] public static float ArenaLose = 0.04f; // 0,04 là 4%

@@ -109,8 +109,17 @@ sealed class Fighter
     public float WasAngle;
     public Vector2 Low, High;   // khung chữ nhật quanh thân đang vẽ
     public readonly Snake Body;
+    public float Thick = 1, Spacing = Snake.PlainSpacing; // dày bằng mấy con cỡ 1, và khoảng cách giữa hai đốt
+    readonly float[] _shape;
 
-    public Fighter(float size) { Body = Snake.Seen((size - 1) / 4); Resize(size, true); }
+    public Fighter(float size, ArenaClient.Rules rules) { (_shape, Body) = (rules.Body, Snake.Seen(0)); Resize(size, true); }
+
+    /// <summary>Cỡ dùng cho vòng quẹo và tầm nhìn: tới lúc thân thôi dày thêm thì thôi.</summary>
+    public float Bulk => Math.Min(Size, _shape[3]);
+    public float Radius => Snake.PlainRadius * Thick;
+    float WantBulk => Math.Min(WantSize, _shape[3]);
+    /// <summary>Khớp fit() trong arena.js.</summary>
+    float ThickAt(float size) => _shape[0] * MathF.Pow(Math.Min(size, _shape[3]), _shape[2]);
 
     /// <summary>Cỡ mà máy chủ nói; Size đuổi theo dần để không phình ra đột ngột.</summary>
     public float WantSize { get; private set; } = 1;
@@ -129,8 +138,12 @@ sealed class Fighter
     void Fit(float size)
     {
         Size = size;
-        Trail.Length = Snake.PlainSpacing * (Snake.Count - 1) * size;
-        Body.Ripen((size - 1) / 4);
+        Thick = ThickAt(size);
+        Trail.Length = Snake.PlainSpacing * (Snake.Least - 1) * _shape[1] * size;
+        int links = Math.Clamp((int)MathF.Round(Trail.Length / (Snake.PlainSpacing * Thick)), 24, 600);
+        Body.Links(links);
+        Spacing = Trail.Length / links;
+        Body.Ripen((float)Growth.Maturity(Growth.HoursTo(size)));
     }
 
     /// <summary>Want là hướng nó đang muốn quẹo tới, Power là sức còn lại: đủ để tính trước đường đi.</summary>
@@ -203,7 +216,7 @@ sealed class Fighter
     {
         var last = Now!.Value;
         float h = 1f / rules.Rate, left = (float)Math.Clamp(tick - last.Tick, 0, 0.4 * rules.Rate), power = last.Power;
-        float most = rules.Speed / (rules.Turn[0] + rules.Turn[1] * WantSize) * h, edge = radius - Snake.PlainRadius * WantSize;
+        float most = rules.Speed / (rules.Turn[0] + rules.Turn[1] * WantBulk) * h, edge = radius - Snake.PlainRadius * ThickAt(WantSize);
         _tip.Clear();
         for (; left > 0; left--)
         {
@@ -245,7 +258,7 @@ sealed class Fighter
     public void Lay()
     {
         var lie = Body.Lie;
-        float spacing = Snake.PlainSpacing * Size;
+        float spacing = Spacing;
         foreach (var (_, at) in _tip) Trail.Add(at);
         Grown = Trail.Lay(Head - _miss, lie, spacing) / Trail.Length;
         Trail.Pop(_tip.Count);
@@ -290,7 +303,7 @@ sealed class ArenaClient(string key, int? color, Pattern pattern, Task first) : 
 {
     public enum Stage { Joining, Playing, Lost, Over }
 
-    public sealed record Rules(int Rate, int Every, float Speed, float Dash, float DashFor, float Rest, float Again, float[] Turn, float Wait);
+    public sealed record Rules(int Rate, int Every, float Speed, float Dash, float DashFor, float Rest, float Again, float[] Turn, float Wait, float[] Body);
 
     public Stage State { get; private set; } = Stage.Joining;
     public string? Why { get; private set; }        // vì sao phải rời sân
@@ -311,14 +324,15 @@ sealed class ArenaClient(string key, int? color, Pattern pattern, Task first) : 
     /// <summary>Tổng số giờ nuôi mà đấu trường đã cho (hay lấy, số âm) con rắn này.</summary>
     public event Action<double>? Raised;
     public Dictionary<int, Crumb> Food { get; } = [];
-    /// <summary>Lớn được bao nhiêu, 0..1, như trong cửa sổ chính; và trước lần chết vừa rồi là bao nhiêu.</summary>
+    /// <summary>Lớn bằng nuôi mấy giờ, tính cả đấu trường; và trước lần chết vừa rồi là bao nhiêu.</summary>
     public double Grown { get; private set; }
     public bool Known { get; private set; } // máy chủ đã nói Grown chưa
     public double GrownBefore { get; private set; }
 
-    Rules _rules = new(20, 2, 190, 1.9f, 2, 6, 0.25f, [14, 11], 30);
+    Rules _rules = new(20, 2, 190, 1.9f, 2, 6, 0.25f, [14, 11], 30, [0.9f, 1.1f, 0.75f, 5]);
     int _id = -1;
     float _wantRadius = 1300;
+    float _aim; // hướng chuột trễ đi nửa nhịp gửi, đúng bằng máy chủ trễ tính trung bình: quẹo đều từng khung mà không lệch với máy chủ
 
     // ------------------------------------------------------------------ đường truyền
 
@@ -355,7 +369,7 @@ sealed class ArenaClient(string key, int? color, Pattern pattern, Task first) : 
             hurry.CancelAfter(12_000);
             await Task.WhenAny(first, Task.Delay(5_000, hurry.Token)); // điểm mới nhất phải tới trước mình
             await socket.ConnectAsync(Cloud.Arena!, hurry.Token);
-            byte[] hello = JsonSerializer.SerializeToUtf8Bytes(new { t = "hello", v = 3, key, color, pattern = (int)pattern });
+            byte[] hello = JsonSerializer.SerializeToUtf8Bytes(new { t = "hello", v = 4, key, color, pattern = (int)pattern });
             await socket.SendAsync(hello, WebSocketMessageType.Text, true, hurry.Token);
             var buffer = new byte[16 * 1024];
             int got = 0;
@@ -437,7 +451,7 @@ sealed class ArenaClient(string key, int? color, Pattern pattern, Task first) : 
             {
                 int id = Id();
                 float size = m.GetProperty("size").GetSingle();
-                if (!Fighters.TryGetValue(id, out var f)) Fighters[id] = f = new Fighter(size) { Id = id };
+                if (!Fighters.TryGetValue(id, out var f)) Fighters[id] = f = new Fighter(size, _rules) { Id = id };
                 else f.Resize(size, true);
                 f.Name = m.GetProperty("name").GetString() ?? "";
                 f.Color = m.GetProperty("color") is { ValueKind: JsonValueKind.Number } c ? c.GetInt32() : null;
@@ -636,10 +650,10 @@ sealed class ArenaClient(string key, int? color, Pattern pattern, Task first) : 
         else if (Power >= _rules.Again) _tired = false;
         Dashing = boost && !_tired;
         Power = Math.Clamp(Power + (Dashing ? -dt / _rules.DashFor : dt / _rules.Rest), 0, 1);
-        float size = Me?.Size ?? 1, most = _rules.Speed / (_rules.Turn[0] + _rules.Turn[1] * size) * dt;
+        float most = _rules.Speed / (_rules.Turn[0] + _rules.Turn[1] * (Me?.Bulk ?? 1)) * dt;
         _angle += Math.Clamp(Fighter.Turn(want - _angle), -most, most);
         _at += Fighter.Way(_angle) * (_rules.Speed * (Dashing ? _rules.Dash : 1) * dt);
-        float edge = Radius - Snake.PlainRadius * size, out_ = _at.Length();
+        float edge = Radius - (Me?.Radius ?? Snake.PlainRadius), out_ = _at.Length();
         if (out_ > edge)
         {
             _at *= edge / out_;
@@ -670,8 +684,8 @@ sealed class ArenaClient(string key, int? color, Pattern pattern, Task first) : 
     /// <summary>Hạt chạm miệng mình thì cho bay vào ngay, không đợi máy chủ; đoán hụt thì trả hạt lại chỗ cũ.</summary>
     void Graze(float dt)
     {
-        var mouth = _at + Fighter.Way(_angle) * (Snake.PlainRadius * (Me?.Size ?? 1));
-        float reach = Snake.PlainRadius * (Me?.Size ?? 1) * 1.4f + 10;
+        var mouth = _at + Fighter.Way(_angle) * (Me?.Radius ?? Snake.PlainRadius);
+        float reach = (Me?.Radius ?? Snake.PlainRadius) * 1.4f + 10;
         foreach (var c in Food.Values)
         {
             c.Age += dt;
@@ -688,7 +702,7 @@ sealed class ArenaClient(string key, int? color, Pattern pattern, Task first) : 
     public (Vector2 At, float Part) Where(Crumb c)
     {
         float t = Math.Clamp(c.Pull / Gulp, 0, 1), up = Math.Clamp(c.Age / 0.3f, 0, 1) * Math.Clamp(c.Left / 3, 0, 1);
-        return c.By is { } f ? (Vector2.Lerp(c.At, f.Head + Fighter.Way(f.Angle) * (Snake.PlainRadius * f.Size), t * t), up * (1 - t)) : (c.At, up);
+        return c.By is { } f ? (Vector2.Lerp(c.At, f.Head + Fighter.Way(f.Angle) * f.Radius, t * t), up * (1 - t)) : (c.At, up);
     }
 
     /// <summary>
@@ -698,12 +712,12 @@ sealed class ArenaClient(string key, int? color, Pattern pattern, Task first) : 
     bool Touches(Fighter me, Vector2 at, float angle, float late)
     {
         if (me.Shield) return false;
-        float r = Snake.PlainRadius * me.Size;
+        float r = me.Radius;
         var nose = at + Fighter.Way(angle) * (r * 1.5f);
         foreach (var f in Fighters.Values)
         {
             if (f == me || !f.Alive || f.Shield || f.Trail.Empty) continue;
-            float thick = Snake.PlainRadius * f.Size, whole = f.Trail.Length * Math.Min(1, f.Grown);
+            float thick = f.Radius, whole = f.Trail.Length * Math.Min(1, f.Grown);
             float room = r + thick;
             if (whole < 1 || nose.X < f.Low.X - room || nose.Y < f.Low.Y - room || nose.X > f.High.X + room || nose.Y > f.High.Y + room) continue;
             var lie = f.Body.Lie;
@@ -757,7 +771,7 @@ sealed class ArenaClient(string key, int? color, Pattern pattern, Task first) : 
 
     /// <summary>
     /// Chỉ gửi khi có gì mới, đổi hướng thì nhiều nhất 13 lần mỗi giây, lao hay thôi lao thì gửi ngay; lâu không đổi thì vẫn báo là còn đây.
-    /// Rắn trên màn hình cũng chỉ đi theo những gì đã gửi, để máy chủ và mình quẹo cùng một lúc.
+    /// Rắn trên màn hình thì theo _aim, không đợi lần gửi: theo từng lần gửi thì rê chuột chậm là đầu xoay kiểu bậc thang.
     /// </summary>
     void Send(float want, bool boost)
     {
@@ -796,6 +810,7 @@ sealed class ArenaClient(string key, int? color, Pattern pattern, Task first) : 
 
         _tokens = Math.Min(30, _tokens + dt * 13);
         Send(want, boost && _alive);
+        _aim += Fighter.Turn(want - _aim) * (1 - MathF.Exp(-dt / 0.037f));
         Radius += Math.Clamp(_wantRadius - Radius, -150 * dt, 150 * dt);
         Wait = Math.Max(0, Wait - dt);
         float gap = _rules.Every / (float)_rules.Rate; // phải luôn có sẵn ảnh chụp kế tiếp thì mới nội suy được
@@ -824,7 +839,7 @@ sealed class ArenaClient(string key, int? color, Pattern pattern, Task first) : 
         if (Me is not { } me) { Graze(dt); return; }
         if (_alive)
         {
-            Creep(Math.Min(dt, 0.1f), now - dt, _sentTurn / 65536f * MathF.Tau, _sentDash);
+            Creep(Math.Min(dt, 0.1f), now - dt, _aim, _sentDash);
             Mend(dt);
             Show(me, dt, now);
         }
@@ -832,7 +847,7 @@ sealed class ArenaClient(string key, int? color, Pattern pattern, Task first) : 
         _mine.Length = me.Trail.Length;
         if (!_mine.Empty)
         {
-            me.Grown = _mine.Lay(me.Head, me.Body.Lie, Snake.PlainSpacing * me.Size, _alive ? _over : 0) / _mine.Length;
+            me.Grown = _mine.Lay(me.Head, me.Body.Lie, me.Spacing, _alive ? _over : 0) / _mine.Length;
             me.Frame();
         }
         foreach (var f in Fighters.Values)

@@ -174,14 +174,14 @@ sealed class RankPage : Panel
         if (who.Arena is { } arena)
         {
             // Phần đấu trường cho hay lấy tính bằng giờ nuôi, ở đây đổi ra chiều dài.
-            double part = who.Size - Growth.Maturity(Math.Max(0, -Config.GrowHours * Math.Log(1 - Math.Min(0.9999, who.Size)) - arena));
-            facts.Add(("Ở đấu trường", Math.Abs(part) * (Config.AdultSize - Config.NewbornSize) < 0.005 ? "chưa thay đổi" : $"{(part > 0 ? "dài thêm" : "ngắn đi")} {Growth.MoreMetres(Math.Abs(part))}"));
+            double part = who.Length - Growth.LengthAt(who.Reared - arena);
+            facts.Add(("Ở đấu trường", Math.Abs(part) < 0.005 ? "chưa thay đổi" : $"{(part > 0 ? "dài thêm" : "ngắn đi")} {Growth.Written(Math.Abs(part))}"));
         }
-        if (_top.LastOrDefault(p => p.Rank < who.Rank) is { } above) facts.Add(($"Kém hạng {above.Rank}", Growth.MoreMetres(above.Size - who.Size)));
+        if (_top.LastOrDefault(p => p.Rank < who.Rank) is { } above) facts.Add(($"Kém hạng {above.Rank}", Growth.Written(above.Length - who.Length)));
         if (!who.Me && _me is { } me)
         {
-            double more = who.Size - me.Size;
-            facts.Add(("So với bạn", Growth.Metres(who.Size) == Growth.Metres(me.Size) ? "dài bằng nhau" : $"{(more > 0 ? "dài hơn" : "ngắn hơn")} {Growth.MoreMetres(Math.Abs(more))}"));
+            double more = who.Length - me.Length;
+            facts.Add(("So với bạn", who.Metres == me.Metres ? "dài bằng nhau" : $"{(more > 0 ? "dài hơn" : "ngắn hơn")} {Growth.Written(Math.Abs(more))}"));
         }
         var behind = new Bitmap(Width, Height);
         DrawToBitmap(behind, ClientRectangle);
@@ -232,7 +232,7 @@ sealed record RankLook(float K, Font Strong, Font Small, Font Big)
         TextRenderer.DrawText(g, rank, Small, spot, who.Me && who.Rank is not <= 3 ? Color.White : RankPage.Ink, Middle | TextFormatFlags.NoPadding);
         int x = spot.Right + Px(8), wide = Px(74), end = r.Right - Px(10) - wide;
         TextRenderer.DrawText(g, who.Name, Strong, new Rectangle(x, r.Y, end - x, r.Height), RankPage.Ink, Left);
-        TextRenderer.DrawText(g, Growth.Metres(who.Size), Strong, new Rectangle(end, r.Y, wide, r.Height), who.Me ? RankPage.Leaf : RankPage.Ink, Right);
+        TextRenderer.DrawText(g, who.Metres, Strong, new Rectangle(end, r.Y, wide, r.Height), who.Me ? RankPage.Leaf : RankPage.Ink, Right);
     }
 }
 
@@ -267,7 +267,7 @@ sealed class Podium : Control
     public void Show(List<Ranked> top, PetWindow mine)
     {
         (_top, _mine) = (top.Take(3).ToList(), mine);
-        AccessibleName = string.Join("; ", _top.Select(p => $"Hạng {p.Rank}: {p.Name}, dài {Growth.Metres(p.Size)}"));
+        AccessibleName = string.Join("; ", _top.Select(p => $"Hạng {p.Rank}: {p.Name}, dài {p.Metres}"));
         Portraits();
     }
 
@@ -418,7 +418,7 @@ sealed class Podium : Control
             float down = (Height / k - top - 60) / 2 + 4; // chữ nằm giữa phần bục nhìn thấy
             TextRenderer.DrawText(g, $"{who?.Rank ?? place + 1}", _look.Big, Line(down, 24), who == null ? RankPage.Faint : RankPage.Ink, RankLook.Middle);
             TextRenderer.DrawText(g, who?.Name ?? "Còn trống", who == null ? _look.Small : _look.Strong, Line(down + 23, 19), who == null ? RankPage.Faint : RankPage.Ink, RankLook.Middle | TextFormatFlags.NoPadding);
-            if (who != null) TextRenderer.DrawText(g, Growth.Metres(who.Size), _look.Small, Line(down + 41, 16), RankPage.Ink, RankLook.Middle);
+            if (who != null) TextRenderer.DrawText(g, who.Metres, _look.Small, Line(down + 41, 16), RankPage.Ink, RankLook.Middle);
         }
     }
 
@@ -450,7 +450,7 @@ sealed class RankList : Roll
         set
         {
             _rows = value;
-            AccessibleDescription = string.Join("; ", value.Select(p => $"Hạng {p.Rank}: {p.Name}, dài {Growth.Metres(p.Size)}"));
+            AccessibleDescription = string.Join("; ", value.Select(p => $"Hạng {p.Rank}: {p.Name}, dài {p.Metres}"));
             Refill();
         }
     }
@@ -597,7 +597,7 @@ sealed class RankCard : Control
         base.OnMouseClick(e);
         if (e.Button == MouseButtons.Left && _row != null) Picked?.Invoke(_row);
     }
-    public Ranked Row { set { _row = value; AccessibleName = $"Bạn: hạng {value.Rank?.ToString() ?? "ngoài 1000"}, dài {Growth.Metres(value.Size)}"; Invalidate(); } }
+    public Ranked Row { set { _row = value; AccessibleName = $"Bạn: hạng {value.Rank?.ToString() ?? "ngoài 1000"}, dài {value.Metres}"; Invalidate(); } }
     public void Dress(RankLook look) { _look = look; Invalidate(); }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -632,7 +632,7 @@ sealed class RankSheet : Control
         int wide = look.Px(288), tall = look.Px(Head + 12 + facts.Count * Line);
         _box = new Rectangle((behind.Width - wide) / 2, (behind.Height - tall) / 2, wide, tall);
         AccessibleRole = AccessibleRole.Dialog;
-        AccessibleName = $"{who.Name}, {Place}, dài {Growth.Metres(who.Size)}; " + string.Join("; ", facts.Select(f => $"{f.Item1}: {f.Item2}"));
+        AccessibleName = $"{who.Name}, {Place}, dài {who.Metres}; " + string.Join("; ", facts.Select(f => $"{f.Item1}: {f.Item2}"));
         _close = new Cross(Sky) { AccessibleName = "Đóng", Bounds = new Rectangle(_box.Right - look.Px(38), _box.Y + look.Px(10), look.Px(28), look.Px(28)) };
         _close.Click += (_, _) => Closing?.Invoke();
         Controls.Add(_close);
@@ -684,7 +684,7 @@ sealed class RankSheet : Control
         g.DrawImage(_snake, new Rectangle((int)(_box.X + _box.Width / 2f - _foot.X), (int)(_box.Y + Px(108) - _foot.Y), _snake.Width, _snake.Height), 0, 0, _snake.Width, _snake.Height, GraphicsUnit.Pixel);
         Rectangle Row(float y, float h) => new(_box.X + Px(16), _box.Y + Px(y), _box.Width - Px(32), Px(h));
         TextRenderer.DrawText(g, _who.Name, _look.Big, Row(118, 28), RankPage.Ink, RankLook.Middle);
-        TextRenderer.DrawText(g, $"{Place} · Dài {Growth.Metres(_who.Size)}", _look.Strong, Row(146, 22), RankPage.Leaf, RankLook.Middle);
+        TextRenderer.DrawText(g, $"{Place} · Dài {_who.Metres}", _look.Strong, Row(146, 22), RankPage.Leaf, RankLook.Middle);
         using var line = new Pen(RankPage.Track, Math.Max(1, _look.K));
         for (int i = 0; i < _facts.Count; i++)
         {

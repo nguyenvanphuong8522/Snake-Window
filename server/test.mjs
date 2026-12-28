@@ -2,6 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker, { findPlayer, keepArena } from './worker.js';
+import { readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import { openDb } from './local.mjs';
 
 const key = n => n.toString(16).padStart(64, '0');
@@ -29,7 +31,9 @@ test('điểm thật đi qua nguyên vẹn', async t => {
   assert.equal((await score(1, { hours: 5.5, meals: 12, size: 0.06 })).me.hours, 5.5);
   pass(10);
   const { me } = await score(1, { hours: 15.4, meals: 30, size: 0.16 });
-  assert.deepEqual(me, { name: 'Rắn 1', hours: 15.4, meals: 30, size: 0.16, arena: 0 });
+  const { size, grown, ...rest } = me;
+  assert.deepEqual(rest, { name: 'Rắn 1', hours: 15.4, meals: 30, arena: 0 });
+  assert.ok(Math.abs(size - 0.16) < 1e-9 && Math.abs(grown + 100 * Math.log(0.84)) < 1e-9);
 });
 
 test('phần đấu trường cho hay lấy: giữ riêng, cộng vào cỡ trên bảng, rời bảng cũng không xoá được phần đã mất', async t => {
@@ -38,7 +42,9 @@ test('phần đấu trường cho hay lấy: giữ riêng, cộng vào cỡ trê
   await score(1, { hours: 20, size: 0.18 });
   const { id } = await findPlayer(env.DB, key(1));
   await keepArena(env.DB, id, { arena: -3, fed: 2, day: 7 });
-  assert.deepEqual(await findPlayer(env.DB, key(1)), { id, name: 'Rắn 1', size: 0.18, arena: -3, fed: 2, day: 7 });
+  const { reared, ...found } = await findPlayer(env.DB, key(1));
+  assert.deepEqual(found, { id, name: 'Rắn 1', arena: -3, fed: 2, day: 7 });
+  near(reared, H(0.18));
   const { me, top } = await score(1, { hours: 20, size: 0.18, view: true, arena: 50 }); // có dòng rồi thì không nghe máy người chơi nữa
   assert.equal(me.arena, -3);
   near(H(me.size), H(0.18) - 3);
@@ -67,6 +73,30 @@ test('rắn nuôi lâu trước khi tham gia thì được cộng dần cho đ�
   assert.equal((await score(1, { hours: 50 })).me.hours, 24);
   pass(72);
   assert.equal((await score(1, { hours: 70 })).me.hours, 70);
+});
+
+test('nuôi rất lâu thì vẫn phân được hạng, app cũ và app mới xếp chung một bảng', async t => {
+  const pass = clock(t), { score, send } = world();
+  for (const k of [1, 2, 3]) await score(k, { hours: 1 });
+  pass(5000);
+  await score(1, { hours: 4000, reared: 4000 }); await score(2, { hours: 4500, reared: 4500 }); await score(3, { hours: 300, size: 1 - Math.exp(-3) });
+  const { top } = await send('/top');
+  assert.deepEqual(top.map(p => [p.rank, p.name, Math.round(p.grown)]), [[1, 'Rắn 2', 4500], [2, 'Rắn 1', 4000], [3, 'Rắn 3', 300]]);
+  assert.equal((await score(1, { hours: 4000, reared: 1e9, name: 'Khai khống' })).me.grown, 4000);
+  for (const reared of [-1, 'x', []]) assert.equal((await score(2, { reared })).status, 400);
+});
+
+test('thêm cột cho bảng đang có: không ai bị ngắn đi, thứ hạng giữ nguyên', () => {
+  const db = new DatabaseSync(':memory:'), old = readFileSync(new URL('schema.sql', import.meta.url), 'utf8')
+    .replace(/^  reared .*\n/m, '').replace(/^CREATE INDEX IF NOT EXISTS players_by_hours.*\n/m, '');
+  db.exec(old);
+  const rows = [['a', 3, 10, 0.05, 0], ['b', 200, 50, 0.85, -4], ['c', 900, 0, 0.99988, 12], ['d', 0, 0, 0, 0]];
+  for (const [id, hours, meals, size, arena] of rows) db.prepare("INSERT INTO players (id, name, hours, meals, size, joined, seen, arena, owner) VALUES (?, ?, ?, ?, ?, 0, 0, ?, 'x')").run(id, id, hours, meals, size, arena);
+  db.exec(readFileSync(new URL('them-cot-1.29.sql', import.meta.url), 'utf8'));
+  const now = db.prepare('SELECT id, size, reared FROM players').all();
+  for (const p of now) assert.ok(Math.abs(1 - Math.exp(-p.reared / 100) - p.size) < 1e-4, JSON.stringify(p));
+  assert.equal(db.prepare('SELECT group_concat(id, \'\') AS ids FROM (SELECT id FROM players ORDER BY max(0, reared + arena) DESC)').get().ids, 'cbad');
+  assert.match(db.prepare('EXPLAIN QUERY PLAN SELECT id FROM players ORDER BY max(0, reared + arena) DESC LIMIT 50').get().detail, /players_by_hours/);
 });
 
 test('rời bảng rồi vào lại không được lợi gì', async t => {
@@ -147,7 +177,7 @@ test('dòng từ hồi chưa bắt đăng nhập: còn hiện một tuần, khô
 test('không lộ khoá hay id ra ngoài', async t => {
   clock(t); const { env, score, send } = world();
   await score(1);
-  assert.deepEqual(Object.keys((await send('/top')).top[0]).sort(), ['arena', 'hours', 'meals', 'name', 'rank', 'size']);
+  assert.deepEqual(Object.keys((await send('/top')).top[0]).sort(), ['arena', 'grown', 'hours', 'meals', 'name', 'rank', 'size']);
   const row = await env.DB.prepare('SELECT * FROM players').first();
   assert.notEqual(row.id, key(1));
 });

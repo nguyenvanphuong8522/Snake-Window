@@ -2,14 +2,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { Field, Room, RULES, adopt } from './arena.js';
+import { Field, Room, RULES, adopt, raised } from './arena.js';
 import worker, { Arena } from './worker.js';
 import { openDb, serve } from './local.mjs';
 
 const beats = seconds => Math.round(seconds * RULES.rate);
 /** Đặt một con rắn thẳng đuột, đầu ở (x, y), quay về hướng angle. */
 function put(field, id, x, y, angle, grown = 0) {
-  const s = field.add(id, grown);
+  const s = field.add(id, raised(grown));
   field.spawn(s);
   Object.assign(s, { x, y, angle, want: angle, shield: 0, far: s.length, trail: [] });
   for (let at = 0; at <= s.length; at += 9) s.trail.push({ x: x - Math.cos(angle) * (s.length - at), y: y - Math.sin(angle) * (s.length - at), at });
@@ -106,6 +106,24 @@ test('mọi con bò nhanh như nhau, con to quẹo rộng hơn', () => {
   assert.ok(big.turning > small.turning * 2);
 });
 
+test('rắn dài mãi không dừng, nhưng tới cỡ 5 thì thôi dày thêm, và sân rộng ra theo', () => {
+  const f = new Field(), at = hours => { const s = f.add(1, hours); return [s.size, s.r, s.length]; };
+  const all = [0, 100, 300, 1000, 10_000].map(at);
+  assert.deepEqual(all.map(a => +a[0].toFixed(2)), [1, 3.77, 6.55, 10.59, 19.46]);
+  for (let i = 1; i < all.length; i++) assert.ok(all[i][2] > all[i - 1][2] && all[i][1] >= all[i - 1][1]);
+  assert.equal(all[2][1], all[4][1]);
+  for (const [size, r, length] of all) assert.ok(r < 6.5 * size && length > 360 * size); // thon và dài hơn ngoài desktop
+  for (let i = 1; i <= RULES.most; i++) f.add(i, 1e5);
+  run(f, 90);
+  assert.ok(f.radius > 5000 && f.radius <= 8000, `${f.radius}`);
+});
+
+test('app bản trước không biết dáng mới thì được mời cập nhật', async () => {
+  const { join } = room();
+  assert.equal((await join(1, { v: 3 })).last('bye').why, 'version');
+  assert.deepEqual((await join(1)).last('hi').rules.body, RULES.body);
+});
+
 test('lao nhanh được chừng hai giây rồi phải chờ hồi sức', () => {
   const f = new Field(), a = put(f, 1, -1000, 0, 0);
   a.boost = true;
@@ -123,14 +141,14 @@ const steady = (n = 1) => () => (n = n * 16807 % 2147483647) / 2147483647;
 /** Một sân có đồng hồ giả. */
 function room(random, grown = 0) {
   let now = 1e12;
-  const r = new Room(async k => { const n = parseInt(k, 16); return n > 0 && n < 100 ? { id: 'n' + n, name: 'Rắn ' + n, size: grown } : null; }, () => now, random);
+  const r = new Room(async k => { const n = parseInt(k, 16); return n > 0 && n < 100 ? { id: 'n' + n, name: 'Rắn ' + n, reared: raised(grown) } : null; }, () => now, random);
   const join = async (n, more) => {
     const got = [], c = { got, open: true, all: t => got.filter(m => m.t === t), last: t => got.findLast(m => m.t === t) };
     const line = r.open({ send: d => got.push(typeof d === 'string' ? JSON.parse(d) : { t: 'shot', d }), close: () => { c.open = false; } });
     c.steer = (turn, dash = 0) => line.message(new Uint8Array([turn & 255, turn >> 8, dash, 9]));
     c.raw = d => line.message(d);
     c.drop = () => line.closed();
-    if (n !== undefined) await line.message(JSON.stringify({ t: 'hello', v: 3, key: key(n), color: 0x112233, pattern: 2, ...more }));
+    if (n !== undefined) await line.message(JSON.stringify({ t: 'hello', v: 4, key: key(n), color: 0x112233, pattern: 2, ...more }));
     return c;
   };
   const pass = (seconds, each) => { for (let i = 0; i < seconds * 20; i++) { now += 50; each?.(i); r.run(); } };
@@ -241,7 +259,7 @@ test('nối thật qua WebSocket trên máy, có đếm người chơi', async t
   const enter = k => new Promise(done => {
     const ws = new WebSocket(`ws://127.0.0.1:${port}/arena`), got = [];
     ws.binaryType = 'arraybuffer';
-    ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', v: 3, key: key(k), color: null, pattern: 1 }));
+    ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', v: 4, key: key(k), color: null, pattern: 1 }));
     ws.onmessage = e => { got.push(typeof e.data === 'string' ? JSON.parse(e.data) : e.data); if (got.length === 8) done({ ws, got }); };
     ws.onclose = () => done({ ws, got });
   });
@@ -298,7 +316,7 @@ test('ăn hạt thì lớn, càng ăn trong ngày càng ít thấm, hôm sau l�
   for (let i = 0; i < 6; i++) { const was = a.arena; f.feed(a, 5); gains.push(a.arena - was); }
   for (let i = 1; i < 6; i++) assert.ok(gains[i] < gains[i - 1]);
   assert.ok(a.size > size && Math.abs(a.arena - RULES.slow[0] * Math.log(1 + 30 / RULES.slow[0])) < 1e-9);
-  const { r, join, pass, wiggle, skip } = room(steady()), one = await join(1, { v: 3 }), s = r.people.get('n1').snake;
+  const { r, join, pass, wiggle, skip } = room(steady()), one = await join(1, { v: 4 }), s = r.people.get('n1').snake;
   pass(0.1); r.field.feed(s, 8); pass(1, wiggle(one)); assert.equal(s.fed, 8);
   one.drop(); skip(24); r.run(); assert.equal(s.fed, 0);
 });
@@ -322,7 +340,7 @@ test('hai người rủ nhau chết qua chết lại thì cả hai cộng lại 
 test('vào sân thì thấy hạt, nhận cỡ mới của mọi người, và số được ghi lại khi ra', async () => {
   const { r, join, pass, wiggle } = room(steady(), 0.4), saved = [];
   r.save = (who, what) => saved.push([who, what.arena]);
-  const a = await join(1, { v: 3 }), old = await join(2), [s, o] = ['n1', 'n2'].map(n => r.people.get(n).snake);
+  const a = await join(1, { v: 4 }), old = await join(2), [s, o] = ['n1', 'n2'].map(n => r.people.get(n).snake);
   assert.deepEqual(a.last('food').bits, []);
   assert.equal(a.last('me').arena, 0);
   const lost = r.field.hours(o) * RULES.lose;
@@ -333,7 +351,7 @@ test('vào sân thì thấy hạt, nhận cỡ mới của mọi người, và s
   assert.equal(saved.length, 0);
   a.drop();
   assert.deepEqual(saved, [['n1', s.arena]]);
-  const c = await join(3, { v: 3 }); assert.ok(c.last('food').bits.length % 6 === 0 && c.all('food').length === 1);
+  const c = await join(3, { v: 4 }); assert.ok(c.last('food').bits.length % 6 === 0 && c.all('food').length === 1);
 });
 
 // ------------------------------------------------------------------ số từ bảng chỉnh
@@ -347,7 +365,7 @@ const keeping = async act => {
 test('mọi số Arena trong Config.cs đều có chỗ ở đây, cùng khoảng kéo', () => keeping(() => {
   const text = readFileSync(new URL('../src/Config.cs', import.meta.url), 'utf8');
   const all = [...text.matchAll(/\[Tune\("[^"]*", "[^"]*", ([\d.]+), ([\d.]+), [\d.]+\)\] public static float (Arena\w+)/g)].filter(m => !m[3].startsWith('ArenaView') && m[3] !== 'ArenaGuess');
-  assert.equal(all.length, 14);
+  assert.equal(all.length, 16);
   const flat = () => Object.values(RULES).flat();
   for (const [, min, max, name] of all) for (const [push, stop] of [[-1e9, +min], [1e9, +max]]) {
     adopt({ [name]: push === -1e9 ? 1e9 : -1e9 }); // chắc chắn đang ở đầu kia
@@ -399,7 +417,7 @@ test('sân trên mạng tự đọc số tác giả gửi, nhớ cho lần sau, 
   answer = async () => new Response(JSON.stringify({ numbers: { ArenaDash: 3.2, ArenaTurnGrow: 9 } }));
   const call = async () => (await (await worker.fetch(new Request('https://x/arena/pull', { method: 'POST' }), { ARENA: { idFromName: () => 0, get: () => ({ fetch: url => one.fetch(new Request(url)) }) } })).json()).numbers;
   one.pulled = 0; const now = await call();
-  assert.deepEqual([now.ArenaDash, now.ArenaTurnGrow, now.ArenaTurn, Object.keys(now).length], [3.2, 9, RULES.turn[0], 14]);
+  assert.deepEqual([now.ArenaDash, now.ArenaTurnGrow, now.ArenaTurn, Object.keys(now).length], [3.2, 9, RULES.turn[0], 16]);
   asked = 0; commit = 'c'.repeat(40); await call(); assert.equal(asked, 0); // gọi dồn thì không hỏi lại
   one.pulled = 0; commit = 'b'.repeat(40); await call(); assert.equal(asked, 0); // commit cũ thì khỏi đọc
   assert.equal((await worker.fetch(new Request('https://x/arena/pull'), {})).status, 404);

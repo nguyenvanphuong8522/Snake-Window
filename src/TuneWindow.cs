@@ -106,8 +106,8 @@ sealed partial class TuneWindow : Form
         if (!server)
         {
             _ageName = new Label { TextAlign = ContentAlignment.MiddleLeft, Bounds = new Rectangle(Px(12), Px(8), Px(190), Px(24)) };
-            _age = new TrackBar { AutoSize = false, TickStyle = TickStyle.None, Minimum = 0, Maximum = 99, Bounds = new Rectangle(Px(202), Px(8), Px(240), Px(24)), AccessibleName = "Rắn thử lớn được" };
-            _age.ValueChanged += (_, _) => { if (!_filling) { _keeper.Chosen.Mature(_age.Value / 100.0); ShowAge(); } };
+            _age = new TrackBar { AutoSize = false, TickStyle = TickStyle.None, Minimum = 10, Maximum = 160, Bounds = new Rectangle(Px(202), Px(8), Px(240), Px(24)), AccessibleName = "Rắn thử dài mấy mét" };
+            _age.ValueChanged += (_, _) => { if (!_filling) { _keeper.Chosen.Mature(_age.Value / 10.0); ShowAge(); } };
             _age.MouseWheel += Roll;
             foot.Controls.AddRange([_ageName, _age]);
         }
@@ -231,9 +231,9 @@ sealed partial class TuneWindow : Form
     {
         if (_age == null || _ageName == null) return;
         _filling = true;
-        double grown = Growth.Maturity(_keeper.Chosen.State.Grown);
-        _age.Value = Math.Clamp((int)Math.Round(grown * 100), 0, 99);
-        _ageName.Text = $"Rắn thử lớn được {grown:P0}";
+        double metres = Growth.LengthAt(_keeper.Chosen.State.Grown);
+        _age.Value = Math.Clamp((int)Math.Round(metres * 10), _age.Minimum, _age.Maximum);
+        _ageName.Text = $"Rắn thử dài {Growth.Written(metres)}";
         _filling = false;
     }
 
@@ -329,11 +329,11 @@ sealed unsafe partial class PetWindow
         return true;
     }
 
-    /// <summary>Cho con vật lớn tới mức này, 0..1.</summary>
-    public void Mature(double grown)
+    /// <summary>Cho con vật dài chừng này mét.</summary>
+    public void Mature(double metres)
     {
         (State.Meals, State.Bonus, State.Arena) = (0, 0, 0);
-        State.Hours = -Math.Log(1 - Math.Clamp(grown, 0, 0.99)) * Config.GrowHours;
+        State.Hours = Growth.HoursTo(metres);
         Refit();
     }
 
@@ -348,7 +348,7 @@ sealed unsafe partial class PetWindow
 
 public sealed partial class Snake
 {
-    public float Size => _size;
+    public float Size => _length;
 
     public void Resize(float size)
     {

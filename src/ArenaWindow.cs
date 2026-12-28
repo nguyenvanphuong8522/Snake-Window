@@ -250,7 +250,7 @@ sealed class ArenaWindow : Form
         var me = _client.Me;
         var star = me is { Alive: true } ? me : _sinceDeath < 1.6f ? null
             : _client.Killer is { Alive: true } killer ? killer : _client.Fighters.Values.Where(f => f.Alive).MaxBy(f => f.Score * 1000 - f.Id);
-        float zoom = h / (Config.ArenaView + Config.ArenaViewGrow * ((me ?? star)?.Size ?? 1));
+        float zoom = h / (Config.ArenaView + Config.ArenaViewGrow * ((me ?? star)?.Bulk ?? 1));
         _zoom = _fresh ? zoom : _zoom + (zoom - _zoom) * Math.Min(1, dt * 3);
         if (Math.Abs(_zoom - zoom) < zoom * 0.004f) _zoom = zoom;
         if (star == null) { _star = null; return; }
@@ -282,7 +282,7 @@ sealed class ArenaWindow : Form
             var nodes = f.Body.Lie;
             for (int i = 0; i < nodes.Length; i++) nodes[i] = (nodes[i] - eye) * _zoom + middle;
             float young = 0.45f + 0.55f * Math.Clamp(Math.Max(f.Born / 0.7f, f.Grown), 0, 1);
-            f.Body.Lay(f.Size * _zoom * young, _time + f.Id * 3.7f, !f.Alive && f.Killed);
+            f.Body.Lay(f.Thick * _zoom * young, f.Spacing * _zoom * young, _time + f.Id * 3.7f, !f.Alive && f.Killed);
             if (f.Alive && f.Shield) fade = 0.62f + 0.2f * MathF.Sin(_time * 14); // đang được che chở
             painter.Snake(f.Body, f.Color, f.Pattern, Math.Clamp(fade, 0, 1));
         }
@@ -516,7 +516,7 @@ sealed class ArenaWindow : Form
         {
             if (!f.Alive || f.Trail.Empty) continue;
             bool mine = f == _client.Me;
-            float dot = (mine ? 3.6f : 1.6f + 0.5f * f.Size) * _k;
+            float dot = (mine ? 3.6f : 1.6f + 0.5f * f.Bulk) * _k;
             var at = new Vector2(x, y) + f.Head * part;
             _shapes.Add(new(at, at, dot, dot, false, mine ? Leaf : Color.FromArgb(190, 96, 72)));
         }

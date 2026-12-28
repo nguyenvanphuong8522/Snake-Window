@@ -5,7 +5,13 @@ using System.Text.RegularExpressions;
 namespace SnakePet;
 
 /// <summary>Một dòng trên bảng xếp hạng.</summary>
-sealed record Ranked(int? Rank, string Name, double Hours, int Meals, double Size, bool Me = false, double? Arena = null);
+sealed record Ranked(int? Rank, string Name, double Hours, int Meals, double Size, bool Me = false, double? Arena = null, double? Grown = null)
+{
+    /// <summary>Lớn bằng nuôi mấy giờ, tính cả đấu trường. Size là mức trưởng thành 0..1, chỉ dùng để vẽ.</summary>
+    public double Reared => Grown ?? Growth.HoursAt(Size);
+    public double Length => Growth.LengthAt(Reared);
+    public string Metres => Growth.Written(Length);
+}
 
 /// <summary>Máy chủ trả lời: bảng, dòng của mình, hoặc lỗi để báo cho người chơi.</summary>
 sealed record Board(Ranked? Me, List<Ranked>? Top, string? Error);
@@ -28,7 +34,7 @@ static partial class Ranking
     public static Task<Board> Top() => Ask(HttpMethod.Get, "/top", null);
 
     public static Task<Board> Send(string user, string token, string key, string name, PetState pet, bool view) => Ask(HttpMethod.Post, "/score",
-        new { user, token, key, name, hours = Math.Round(pet.Hours, 3), meals = pet.Meals, size = Math.Round(Growth.Maturity(pet.Reared), 6), arena = Math.Round(pet.Arena, 5), view });
+        new { user, token, key, name, hours = Math.Round(pet.Hours, 3), meals = pet.Meals, size = Math.Round(Growth.Maturity(pet.Reared), 6), reared = Math.Round(pet.Reared, 3), arena = Math.Round(pet.Arena, 5), view });
 
     public static Task<Board> Leave(string key) => Ask(HttpMethod.Post, "/leave", new { key });
 

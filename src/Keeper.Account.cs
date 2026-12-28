@@ -46,7 +46,7 @@ sealed partial class Keeper
         else
         {
             var state = _nest.Snakes[0] = save.ToState();
-            if (mine.Same(save)) (state.ShedAt, state.Skins, state.Belly) = (kept.ShedAt, kept.Skins, kept.Belly); // vẫn con ấy; bộ da và đồ trong bụng chỉ có ở máy này
+            if (mine.Same(save)) (state.ShedGrown, state.Skins, state.Belly) = (kept.ShedGrown, kept.Skins, kept.Belly); // vẫn con ấy; bộ da và đồ trong bụng chỉ có ở máy này
             (_nest.RankKey, _nest.RankName) = (save.RankKey, save.RankName ?? _nest.RankName);
             Replace();
         }

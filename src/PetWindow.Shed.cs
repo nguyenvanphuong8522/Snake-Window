@@ -11,15 +11,14 @@ sealed unsafe partial class PetWindow
     {
         Snake.Fresh = Math.Max(0, Snake.Fresh - (Snake.Molt == Molt.None ? dt / 900 : 0));
         if (Snake.Molt is Molt.Rub or Molt.Out) return;
-        double grown = Growth.Maturity(State.Grown);
-        State.ShedAt = Math.Min(State.ShedAt, grown);
-        float ripe = (float)((grown - State.ShedAt) * 100 / Config.ShedEvery), want = _shedNow ? 1 : Math.Clamp((ripe - 0.9f) / 0.1f, 0, 1);
+        State.ShedGrown = Math.Min(State.ShedGrown ?? 0, State.Grown);
+        float ripe = 1 - (float)(ShedIn / Growth.ShedStep), want = _shedNow ? 1 : Math.Clamp((ripe - 0.9f) / 0.1f, 0, 1);
         Snake.Cloud += Math.Clamp(want - Snake.Cloud, -dt / 5, dt / (_shedNow ? 4 : Math.Max(1, Config.ShedCloudy)));
         if (Snake.Cloud >= 0.999f && Snake.Molt == Molt.None && _keeper.Watched) Snake.Shed();
     }
 
-    /// <summary>Còn phải lớn thêm mấy phần trăm nữa mới lột da.</summary>
-    public float ShedIn => (float)Math.Max(0, Config.ShedEvery - (Growth.Maturity(State.Grown) - Math.Min(State.ShedAt, Growth.Maturity(State.Grown))) * 100);
+    /// <summary>Còn phải dài thêm mấy mét nữa mới lột da.</summary>
+    public double ShedIn => Math.Max(0, Growth.ShedStep - (Growth.LengthAt(State.Grown) - Growth.LengthAt(Math.Min(State.ShedGrown ?? 0, State.Grown))));
 
     /// <summary>Theo dõi con rắn đang chui ra; gọi sau mỗi bước mô phỏng.</summary>
     void Peel()

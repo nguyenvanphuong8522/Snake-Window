@@ -4,7 +4,8 @@ CREATE TABLE IF NOT EXISTS players (
   name   TEXT NOT NULL,
   hours  REAL NOT NULL,     -- số giờ nuôi được máy chủ công nhận
   meals  INTEGER NOT NULL,
-  size   REAL NOT NULL,     -- lớn được bao nhiêu, 0..1
+  size   REAL NOT NULL,     -- mức trưởng thành, 0..1; chỉ còn để máy chủ bản cũ đọc được
+  reared REAL NOT NULL DEFAULT 0,    -- lớn bằng nuôi mấy giờ, tính cả các bữa ăn, chưa kể đấu trường
   joined INTEGER NOT NULL,  -- giây, theo đồng hồ của máy chủ
   seen   INTEGER NOT NULL,
   arena  REAL NOT NULL DEFAULT 0,    -- đấu trường đã cho thêm (hay lấy bớt, số âm) mấy giờ nuôi
@@ -12,8 +13,8 @@ CREATE TABLE IF NOT EXISTS players (
   day    INTEGER NOT NULL DEFAULT 0,
   owner  TEXT               -- mã băm của tên tài khoản; null là gửi từ hồi chưa bắt đăng nhập
 ) WITHOUT ROWID;
--- Xếp theo chiều dài; biểu thức này phải y như SHORT trong worker.js.
-CREATE INDEX IF NOT EXISTS players_by_length ON players (min(1, (1 - size) * exp(-arena / 100.0)));
+-- Xếp theo chiều dài; biểu thức này phải y như GROWN trong worker.js.
+CREATE INDEX IF NOT EXISTS players_by_hours ON players (max(0, reared + arena));
 CREATE INDEX IF NOT EXISTS players_by_owner ON players (owner);
 
 -- Tài khoản: mỗi người một dòng. Mật khẩu và thẻ đăng nhập chỉ được giữ dưới dạng mã băm, không đọc ngược lại được.

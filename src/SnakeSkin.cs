@@ -121,7 +121,15 @@ sealed unsafe partial class SnakePainter
     // ------------------------------------------------------------------ ghi từng khúc thân
 
     // So với từng khúc: thân chạy gần thẳng tới đó, hay đã quành ngược lại; -1 là đúng. Mỗi khúc một hàng Points số.
-    readonly int[] _straight = GC.AllocateArray<int>(Points * Points, pinned: true), _turned = GC.AllocateArray<int>(Points * Points, pinned: true);
+    int[] _straight = [], _turned = [];
+
+    /// <summary>Chỗ chứa cho cách tô bằng CPU. Số thứ tự của khúc được ghi bằng một byte, nên một con nhiều nhất 256 khúc.</summary>
+    void Room()
+    {
+        if (_pieces.Length >= Points) return;
+        _pieces = new Piece[Points];
+        (_straight, _turned) = (GC.AllocateArray<int>(Points * Points, pinned: true), GC.AllocateArray<int>(Points * Points, pinned: true));
+    }
 
     /// <summary>Một khúc thân từ điểm I tới I+1, với những gì mọi điểm ảnh của nó dùng chung.</summary>
     struct Piece
@@ -131,7 +139,7 @@ sealed unsafe partial class SnakePainter
         public bool Mouth, Leans, Smooth, Bends;
     }
 
-    readonly Piece[] _pieces = new Piece[Points];
+    Piece[] _pieces = [];
     readonly int[] _count = new int[MaxGroups];
     byte[] _over = [];               // mỗi nhóm tám điểm trong hàng đang tô có những khúc nào phủ lên, theo thứ tự ghi
     const int MaxGroups = 4096;      // đủ cho hàng rộng hơn ba vạn điểm
@@ -369,7 +377,7 @@ sealed unsafe partial class SnakePainter
     void Blend(uint* pixels, Reals edge, Reals radius, Reals along, Reals across, Ints mask)
     {
         // Góc trên mặt trụ tính từ sống lưng: 0 là lưng, 1 là giữa bụng. Roll cho biết lưng đang quay về phía nào.
-        Reals node = Min(Max(along, Reals.Zero), Create(Snake.Count - 1.001f));
+        Reals node = Min(Max(along, Reals.Zero), Create(_nodes - 1.001f));
         Ints n = ConvertToInt32(Floor(node));
         Reals roll;
         fixed (float* rolls = _roll) roll = Mixed(Pick(rolls, n), Pick(rolls + 1, n), node - ConvertToSingle(n));

@@ -44,6 +44,10 @@ Bảng lập trước bản 1.27.0 thiếu cột tài khoản và cách xếp th
 
     npx wrangler d1 execute nuoi-ran --remote --file=./them-cot-1.27.sql
 
+Bảng lập trước bản 1.29.0 thiếu cột số giờ lớn lên (từ bản đó rắn dài mãi không dừng), cũng chạy đúng một lần, ngay trước khi đưa `worker.js` mới lên:
+
+    npx wrangler d1 execute nuoi-ran --remote --file=./them-cot-1.29.sql
+
 Dựng lại từ đầu ở tài khoản khác: `npx wrangler login`, `npx wrangler d1 create nuoi-ran` rồi dán `database_id` vào
 `wrangler.toml`, `npx wrangler d1 execute nuoi-ran --remote --file=./schema.sql`, sửa `routes` thành tên miền của mình,
 `npx wrangler deploy`, cuối cùng điền địa chỉ vào `RankServer` trong `src/Config.cs` và build lại bộ cài.

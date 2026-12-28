@@ -12,7 +12,7 @@ sealed unsafe partial class SnakePainter : IDisposable
 {
     const int Sub = 2;   // số điểm nội suy giữa hai đốt
     const int Front = 10; // số điểm thêm vào phía trước đốt đầu để tạo mõm
-    const int Points = Front + (Snake.Count - 1) * Sub + 1;
+    int Points, _nodes; // số điểm của con đang vẽ, và số đốt của nó
     const int NearTurn = 5 * Sub; // như SameTurn, khi nửa trước nằm về phía đuôi so với nửa sau
     const int SameTurn = 3 * Sub; // giữa nửa trước và nửa sau của vòng khoanh, xa hơn chừng này thì coi là thân đè lên thân
 
@@ -35,14 +35,26 @@ sealed unsafe partial class SnakePainter : IDisposable
 
     readonly Pen _pen = new(Color.Black) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
     readonly SolidBrush _brush = new(Color.Black);
-    readonly Vector2[] _p = new Vector2[Points];
-    readonly float[] _along = new float[Points], _radius = new float[Points], _roll = new float[Snake.Count];
+    Vector2[] _p = [];
+    float[] _along = [], _radius = [], _roll = [];
     Vector2 _facing = new(1, 0);
     float _spacing, _scale, _edge, _halo, _headRadius;
     Skin _skin;
     float _age;
     readonly Vector3[] _snakeShape = new Vector3[SnakeOld.Length];
     Vector4 _back, _flank, _saddle, _face, _rim;
+
+    public SnakePainter() => Fit(Snake.Least);
+
+    /// <summary>Con rắn dài ngắn thì số đốt khác nhau; chỉ cấp thêm chỗ khi chưa đủ.</summary>
+    void Fit(int nodes)
+    {
+        if (nodes == _nodes) return;
+        _nodes = nodes;
+        Points = Front + (nodes - 1) * Sub + 1;
+        if (_p.Length >= Points) return;
+        (_p, _along, _radius, _roll, _pose) = (new Vector2[Points], new float[Points], new float[Points], new float[nodes], new float[Points * 3 + nodes]);
+    }
 
     /// <summary>Màu người dùng chọn cho rắn, dạng 0xRRGGBB; null là màu gốc.</summary>
     public int? Paintjob { get; set; }
@@ -68,7 +80,7 @@ sealed unsafe partial class SnakePainter : IDisposable
 
         // Quanh thân chỉ chừa đúng bề dày của nó: khung rộng thừa ra bao nhiêu là mỗi lần vẽ phải xoá và gửi lên màn hình thêm bấy nhiêu.
         float halo = Halo * snake.Scale, loose = (snake.Skin == Skin.Worm ? 0.6f : 0.15f) * snake.Radius + 0.3f * snake.Spacing + 3, thick = Math.Max(1, snake.HeadScale) * snake.Radius;
-        for (int i = 0; i < Snake.Count; i++)
+        for (int i = 0; i < snake.Count; i++)
         {
             float r = snake.RadiusAt(i);
             if (snake.Hood > 0) r = Math.Max(r, HoodAt(i) * thick);
@@ -102,6 +114,8 @@ sealed unsafe partial class SnakePainter : IDisposable
     {
         int w = box.Width, h = box.Height;
         canvas.Reserve(w, h);
+        Fit(snake.Count);
+        Room();
 
         Dye(snake.Skin, snake.Age);
         Wear(snake.Cloud, snake.Fresh);
@@ -254,21 +268,21 @@ sealed unsafe partial class SnakePainter : IDisposable
     // Rắn nằm yên thì thân không đổi: giữ lại hình thân, mỗi khung chỉ vẽ thêm mắt, lưỡi, chữ z.
     uint[] _body = [];
     bool _kept; // _body đang chứa đúng dáng ghi trong _pose
-    readonly float[] _pose = new float[Points * 3 + Snake.Count];
-    (int, int, bool, bool, float, float, float, float, Skin, Pattern, int?, float, float, Vector4) _guise;
+    float[] _pose = [];
+    (int, int, int, bool, bool, float, float, float, float, Skin, Pattern, int?, float, float, Vector4) _guise;
 
     /// <summary>Thân có còn y như lần vẽ trước không; khác thì ghi lại dáng mới để lần sau so.</summary>
     bool Still(Snake snake, int w, int h)
     {
-        var guise = (w, h, _front, snake.Behind.Contains(true), _hood, _scale, _age, _headRadius, _skin, Pattern, Paintjob, _film, _torn, _back);
+        var guise = (Points, w, h, _front, snake.Behind.Contains(true), _hood, _scale, _age, _headRadius, _skin, Pattern, Paintjob, _film, _torn, _back);
         bool same = guise == _guise;
         for (int i = 0; i < Points && same; i++)
             same = Math.Abs(_p[i].X - _pose[i * 3]) + Math.Abs(_p[i].Y - _pose[i * 3 + 1]) + Math.Abs(_radius[i] - _pose[i * 3 + 2]) < 0.01f;
-        for (int i = 0; i < Snake.Count && same; i++) same = Math.Abs(_roll[i] - _pose[Points * 3 + i]) < 0.002f;
+        for (int i = 0; i < _nodes && same; i++) same = Math.Abs(_roll[i] - _pose[Points * 3 + i]) < 0.002f;
         if (same) return true;
         _guise = guise;
         for (int i = 0; i < Points; i++) (_pose[i * 3], _pose[i * 3 + 1], _pose[i * 3 + 2]) = (_p[i].X, _p[i].Y, _radius[i]);
-        _roll.CopyTo(_pose, Points * 3);
+        _roll.AsSpan(0, _nodes).CopyTo(_pose.AsSpan(Points * 3));
         return false;
     }
 
@@ -813,7 +827,7 @@ sealed unsafe partial class SnakePainter : IDisposable
         }
         float hair = Clamp01((_age - 0.3f) * 1.6f);
         if (hair <= 0) return;
-        for (float node = Snake.WormSegment * 1.5f; node < Snake.Count - 3; node += Snake.WormSegment)
+        for (float node = Snake.WormSegment * 1.5f; node < _nodes - 3; node += Snake.WormSegment)
         {
             var (at, up, r) = Spot(node);
             var along = new Vector2(up.Y, -up.X);
@@ -832,7 +846,7 @@ sealed unsafe partial class SnakePainter : IDisposable
         int i = Math.Clamp(Front + (int)(node * Sub), 1, Points - 2);
         var d = _p[i - 1] - _p[i + 1];
         d = d.LengthSquared() < 1e-4f ? _facing : Vector2.Normalize(d);
-        float roll = _roll[Math.Clamp((int)node, 0, Snake.Count - 1)];
+        float roll = _roll[Math.Clamp((int)node, 0, _nodes - 1)];
         return (_p[i], new Vector2(-d.Y, d.X) * roll, _radius[i]);
     }
 
@@ -1050,10 +1064,10 @@ sealed unsafe partial class SnakePainter : IDisposable
     /// <summary>Làm trơn đường thân bằng đường cong Catmull-Rom.</summary>
     void Smooth(ReadOnlySpan<Vector2> nodes, Vector2 origin)
     {
-        const int N = Snake.Count;
+        int N = nodes.Length;
         Span<Vector2> q = stackalloc Vector2[N];
         for (int i = 0; i < N; i++)
-            q[i] = (i is 0 or N - 1 ? nodes[i] : nodes[i] * 0.5f + (nodes[i - 1] + nodes[i + 1]) * 0.25f) - origin;
+            q[i] = (i == 0 || i == N - 1 ? nodes[i] : nodes[i] * 0.5f + (nodes[i - 1] + nodes[i + 1]) * 0.25f) - origin;
 
         for (int i = 0; i < N - 1; i++)
         {

@@ -49,10 +49,9 @@ sealed class SkinPage : Panel
     public void Fill()
     {
         var state = _keeper.Chosen.State;
-        float left = _keeper.Chosen.ShedIn;
-        _banner.Note = left + Growth.Maturity(state.Grown) * 100 >= 100 ? $"{state.Skins.Count} lớp, rắn đã lớn gần hết cỡ"
-            : state.Skins.Count == 0 && left > 0 ? $"Dài thêm {Growth.MoreMetres(left / 100)} nữa thì lột lần đầu"
-            : left > 0 ? $"{state.Skins.Count} lớp, dài thêm {Growth.MoreMetres(left / 100)} nữa thì lột tiếp" : "Rắn sắp lột da";
+        double left = _keeper.Chosen.ShedIn;
+        _banner.Note = state.Skins.Count == 0 && left > 0 ? $"Dài thêm {Growth.Written(left)} nữa thì lột lần đầu"
+            : left > 0 ? $"{state.Skins.Count} lớp, dài thêm {Growth.Written(left)} nữa thì lột tiếp" : "Rắn sắp lột da";
         _list.Rows = [.. Enumerable.Reverse(state.Skins)];
     }
 
@@ -123,7 +122,7 @@ sealed class SkinList : Roll
         }
     }
 
-    static string About(OldSkin s) => $"Dài {Growth.Metres(s.Grown)}, nuôi {RankPage.Age(s.Hours)}";
+    static string About(OldSkin s) => $"Dài {Growth.Written(s.Length)}, nuôi {RankPage.Age(s.Hours)}";
 
     protected override void Dressed() => Forget();
 

@@ -15,13 +15,14 @@ export const RULES = {
   dashFor: 2,        // lao được mấy giây thì hết sức
   rest: 6,           // nghỉ mấy giây thì sức đầy lại
   again: 0.25,       // cạn sức rồi thì phải hồi tới mức này mới lao tiếp được
-  turn: [14, 11],    // vòng quẹo hẹp nhất: số đầu cộng số sau nhân cỡ rắn; rắn to quẹo rộng hơn
+  turn: [14, 11],    // vòng quẹo hẹp nhất: số đầu cộng số sau nhân cỡ rắn; rắn to quẹo rộng hơn, tới cỡ body[3] thì thôi
+  body: [0.9, 1.1, 0.75, 5], // dáng trong sân, thon và dài hơn ngoài desktop: dày bằng body[0] * cỡ ^ body[2], tới cỡ body[3] thì thôi dày thêm; dài gấp body[1]
   wait: 30,          // chết rồi chờ mấy giây
   shield: 3,         // vừa vào sân thì mấy giây không chết và không hạ được ai
   linger: 5,         // mất kết nối thì rắn còn trong sân mấy giây
   most: 30,          // sân chứa nhiều nhất mấy người
-  room: [1300, 90],  // bán kính sân: số đầu cộng số sau nhân số người
-  sizes: [1, 4],     // cỡ rắn: số đầu cộng số sau nhân mức lớn 0..1; khớp NewbornSize, AdultSize trong Config.cs
+  room: [1300, 40, 0.04, 8000], // bán kính sân: số đầu, cộng số sau cho mỗi người, cộng chừng này phần tổng chiều dài các con; nhiều nhất là số cuối
+  sizes: [1, 4],     // rắn dài mấy mét: số đầu cộng số sau nhân ln(1 + giờ / grow), nên càng lớn càng chậm mà không bao giờ dừng; khớp Growth trong PetState.cs
   idle: 180,         // không đụng vào chuột mấy giây thì mời ra
   silent: 15,        // không nghe thấy gì mấy giây thì coi như mất kết nối
   memory: 600,       // ra khỏi sân rồi thì còn nhớ điểm mấy giây
@@ -41,6 +42,7 @@ export const RULES = {
 const KNOBS = {
   ArenaSpeed: ['speed', 100, 400], ArenaDash: ['dash', 1, 6], ArenaDashFor: ['dashFor', 0.5, 10], ArenaRest: ['rest', 1, 30],
   ArenaTurn: ['turn', 5, 60, 0], ArenaTurnGrow: ['turn', 0, 40, 1], ArenaWait: ['wait', 3, 120], ArenaShield: ['shield', 0, 10],
+  ArenaThick: ['body', 0.4, 1.5, 0], ArenaLong: ['body', 0.5, 3, 1],
   ArenaLose: ['lose', 0, 0.3], ArenaKeep: ['keep', 0, 1], ArenaDrop: ['drop', 0, 1], ArenaLeast: ['least', 0, 2], ArenaSlow: ['slow', 1, 50, 0], ArenaRot: ['rot', 5, 120],
 };
 
@@ -64,7 +66,7 @@ export function adopt(numbers) {
 const RADIUS = 6.5, LENGTH = 360; // của con cỡ 1, khớp SetSize trong Snake.cs
 const TAU = Math.PI * 2;
 
-/** Mức lớn 0..1 ứng với số giờ nuôi, và ngược lại. */
+/** Mức trưởng thành 0..1 ứng với số giờ nuôi, và ngược lại; app trước bản 1.29.0 chỉ biết số này. */
 export const maturity = hours => 1 - Math.exp(-Math.max(0, hours) / RULES.grow);
 export const raised = grown => -RULES.grow * Math.log(1 - Math.min(0.9999, Math.max(0, grown)));
 
@@ -85,10 +87,10 @@ export class Field {
   }
 
   /**
-   * grown là mức lớn tự nuôi, 0..1. past là {arena, fed, day}: đấu trường đã cho thêm (hay lấy bớt) mấy giờ, và hôm nay đã ăn mấy giờ hạt.
+   * reared là số giờ tự nuôi. past là {arena, fed, day}: đấu trường đã cho thêm (hay lấy bớt) mấy giờ, và hôm nay đã ăn mấy giờ hạt.
    */
-  add(id, grown, past = {}) {
-    const s = { id, base: raised(grown), arena: past.arena ?? 0, fed: past.fed ?? 0, day: past.day ?? 0, score: 0, alive: false, back: 0, x: 0, y: 0, angle: 0, want: 0, boost: false, tired: false, power: 1, shield: 0, seen: 0, trail: [], far: 0, went: 0 };
+  add(id, reared, past = {}) {
+    const s = { id, base: reared, arena: past.arena ?? 0, fed: past.fed ?? 0, day: past.day ?? 0, score: 0, alive: false, back: 0, x: 0, y: 0, angle: 0, want: 0, boost: false, tired: false, power: 1, shield: 0, seen: 0, trail: [], far: 0, went: 0 };
     this.fit(s);
     this.snakes.set(id, s);
     return s;
@@ -98,9 +100,11 @@ export class Field {
 
   /** Cỡ, bề dày và chiều dài theo số giờ đang có. */
   fit(s) {
-    s.size = RULES.sizes[0] + RULES.sizes[1] * maturity(this.hours(s));
-    s.r = RADIUS * s.size;
-    s.length = LENGTH * s.size;
+    const [thick, long, slow, full] = RULES.body;
+    s.size = RULES.sizes[0] + RULES.sizes[1] * Math.log(1 + this.hours(s) / RULES.grow);
+    s.bulk = Math.min(s.size, full);
+    s.r = RADIUS * thick * s.bulk ** slow;
+    s.length = LENGTH * long * s.size;
   }
 
   /** Con s vừa chết: gầy đi, và để lại hạt dọc theo thân. */
@@ -162,7 +166,9 @@ export class Field {
     const h = 1 / RULES.rate;
     this.time += h;
     this.tick++;
-    const want = RULES.room[0] + RULES.room[1] * this.snakes.size;
+    let want = RULES.room[0];
+    for (const s of this.snakes.values()) want += RULES.room[1] + RULES.room[2] * s.length;
+    want = Math.min(want, RULES.room[3]); // toạ độ gửi đi chỉ chứa được tới 8191
     this.radius += Math.max(-40 * h, Math.min(120 * h, want - this.radius)); // sân rộng ra nhanh, hẹp lại từ từ
     const live = [...this.snakes.values()].filter(s => s.alive);
     for (const s of live) this.move(s, h);
@@ -209,7 +215,7 @@ export class Field {
     else if (s.power >= RULES.again) s.tired = false;
     s.dashing = s.boost && !s.tired;
     s.power = Math.max(0, Math.min(1, s.power + (s.dashing ? -h / RULES.dashFor : h / RULES.rest)));
-    const most = RULES.speed / (RULES.turn[0] + RULES.turn[1] * s.size) * h;
+    const most = RULES.speed / (RULES.turn[0] + RULES.turn[1] * s.bulk) * h;
     const off = Math.atan2(Math.sin(s.want - s.angle), Math.cos(s.want - s.angle));
     s.angle += Math.max(-most, Math.min(most, off));
     const go = RULES.speed * (s.dashing ? RULES.dash : 1) * h, x = s.x, y = s.y;
@@ -241,7 +247,7 @@ export class Field {
 
   /** Mõm của a có chạm thân b không, xét cả quãng vừa đi trong nhịp này: lao nhanh thì một nhịp dài hơn bề dày con bé. */
   touches(a, b) {
-    const steps = Math.max(1, Math.ceil(a.went / 19));
+    const steps = Math.max(1, Math.ceil(a.went / 17));
     for (let i = 0; i < steps; i++) if (this.meets(a, b, a.went * i / steps)) return true;
     return false;
   }
@@ -263,7 +269,7 @@ export class Field {
   }
 }
 
-/** Sân cùng người chơi. find(khoá) trả về {id, name, size} của người đã tham gia bảng xếp hạng, không có thì null. */
+/** Sân cùng người chơi. find(khoá) trả về {id, name, reared} của người đã tham gia bảng xếp hạng, không có thì null. */
 export class Room {
   constructor(find, now = () => Date.now(), random) {
     this.find = find;
@@ -323,7 +329,7 @@ export class Room {
     let hello;
     try { hello = text.length <= 400 ? JSON.parse(text) : null; } catch { hello = null; }
     if (hello?.t !== 'hello' || typeof hello.key !== 'string' || !/^[0-9a-f]{64}$/.test(hello.key)) return this.kick(link, 'broken');
-    if (hello.v !== 3) return this.kick(link, 'version');
+    if (hello.v !== 4) return this.kick(link, 'version');
     const who = await this.find(hello.key);
     if (link.gone) return;
     if (!who) return this.kick(link, 'join');
@@ -341,11 +347,11 @@ export class Room {
     if (p) {
       if (p.line) this.kick(p.link, 'elsewhere');
       Object.assign(p, { name: who.name, color, pattern });
-      if (!p.snake.alive) { p.snake.base = raised(who.size); this.field.fit(p.snake); } // có thể vừa nuôi thêm ở ngoài
+      if (!p.snake.alive) { p.snake.base = who.reared; this.field.fit(p.snake); } // có thể vừa nuôi thêm ở ngoài
     } else {
       let id = 1;
       while (this.field.snakes.has(id)) id++;
-      p = { who: who.id, name: who.name, color, pattern, snake: this.field.add(id, who.size, who) };
+      p = { who: who.id, name: who.name, color, pattern, snake: this.field.add(id, who.reared, who) };
       p.kept = p.snake.arena;
       this.people.set(who.id, p);
     }
@@ -360,8 +366,8 @@ export class Room {
 
   /** Những luật mà máy người chơi cũng cần biết để đoán trước đường đi của rắn mình. */
   get rules() {
-    const { rate, every, speed, dash, dashFor, rest, again, turn, wait } = RULES;
-    return { rate, every, speed, dash, dashFor, rest, again, turn, wait };
+    const { rate, every, speed, dash, dashFor, rest, again, turn, wait, body } = RULES;
+    return { rate, every, speed, dash, dashFor, rest, again, turn, wait, body };
   }
 
   /** Kể lại từ đầu cho một người: luật, ai đang ở đâu, hạt nào còn nằm đó. */
@@ -380,6 +386,7 @@ export class Room {
   retune(numbers) {
     const was = JSON.stringify(this.rules);
     if (!adopt(numbers)) return false;
+    for (const s of this.field.snakes.values()) this.field.fit(s);
     if (JSON.stringify(this.rules) !== was) for (const p of this.people.values()) if (p.line) this.greet(p);
     return true;
   }
@@ -402,7 +409,7 @@ export class Room {
     const s = p.snake;
     if (p.told === s.arena) return;
     p.told = s.arena;
-    this.tell(p, { t: 'me', arena: +s.arena.toFixed(5), grown: +maturity(this.field.hours(s)).toFixed(5) });
+    this.tell(p, { t: 'me', arena: +s.arena.toFixed(5), grown: +this.field.hours(s).toFixed(3) });
   }
 
   /** Cỡ rắn đổi thấy được thì báo cho mọi người. */

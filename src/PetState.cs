@@ -36,15 +36,17 @@ public sealed class PetState
     /// <summary>Những gì còn trong bụng chưa tiêu, cái ăn trước nằm trước. Phải nhớ, không thì thoát ra mở lại là đói ngay và ăn tiếp được.</summary>
     public List<Eaten> Belly { get; set; } = [];
 
-    /// <summary>Lần lột da gần nhất thì đã lớn tới đâu, 0..1; và những lớp da đã lột, cũ trước mới sau.</summary>
-    public double ShedAt { get; set; }
+    /// <summary>Lần lột da gần nhất thì đã lớn bằng nuôi mấy giờ; và những lớp da đã lột, cũ trước mới sau.</summary>
+    public double? ShedGrown { get; set; }
+    /// <summary>Như trên, nhưng ghi bằng mức trưởng thành 0..1, từ trước bản 1.29.0.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public double ShedAt { get; set; }
     public List<OldSkin> Skins { get; set; } = [];
 
     /// <summary>Vừa lột da xong.</summary>
     public void Shed()
     {
-        ShedAt = Growth.Maturity(Grown);
-        Skins.Add(new OldSkin(DateTime.Now, ShedAt, Hours, SnakeColor, Pattern));
+        ShedGrown = Grown;
+        Skins.Add(new OldSkin(DateTime.Now, Growth.Maturity(Grown), Hours, SnakeColor, Pattern, Grown));
     }
 
     /// <summary>Ăn xong một icon cỡ này.</summary>
@@ -66,7 +68,8 @@ public sealed class PetState
             if (!double.IsFinite(Hours) || !double.IsFinite(Bonus) || !double.IsFinite(Arena) || Hours < 0 || Meals < 0) return false;
             if (SnakeColor is < 0 or > 0xFFFFFF) SnakeColor = null;
             if (!Enum.IsDefined(Pattern)) Pattern = default;
-            if (!double.IsFinite(ShedAt) || ShedAt is < 0 or > 1) ShedAt = 0;
+            if (ShedGrown is not >= 0 || !double.IsFinite(ShedGrown.Value)) ShedGrown = double.IsFinite(ShedAt) ? Growth.HoursAt(ShedAt) : 0;
+            ShedAt = 0;
             Belly ??= [];
             Belly.RemoveAll(e => e is not { Id: not null, Name: not null } || !Eaten.Whole(e.Id) || !float.IsFinite(e.Age) || !float.IsFinite(e.At) || !float.IsFinite(e.Size));
             Skins ??= [];
@@ -76,8 +79,11 @@ public sealed class PetState
     }
 }
 
-/// <summary>Một lớp da đã lột: hôm nào, lúc đó lớn tới đâu (0..1), nuôi được mấy giờ, và đang mặc màu gì.</summary>
-public sealed record OldSkin(DateTime When, double Grown, double Hours, int? Color, [property: JsonConverter(typeof(JsonStringEnumConverter<Pattern>))] Pattern Pattern);
+/// <summary>Một lớp da đã lột: hôm nào, lúc đó trưởng thành tới đâu (0..1), nuôi được mấy giờ, đang mặc màu gì, và lớn bằng nuôi mấy giờ (bản trước 1.29.0 không ghi).</summary>
+public sealed record OldSkin(DateTime When, double Grown, double Hours, int? Color, [property: JsonConverter(typeof(JsonStringEnumConverter<Pattern>))] Pattern Pattern, double? Reared = null)
+{
+    [JsonIgnore] public double Length => Growth.LengthAt(Reared ?? Growth.HoursAt(Grown));
+}
 
 /// <summary>Một icon đang nằm trong bụng: icon nào, nuốt được mấy giây rồi, đã trôi tới đốt thứ mấy, và to cỡ nào.</summary>
 public sealed record Eaten(byte[] Id, string Name, float Age, float At, float Size)
@@ -229,22 +235,30 @@ public sealed class Nest
     }
 }
 
-/// <summary>Tốc độ lớn: lúc đầu nhanh, về sau chậm dần rồi dừng ở cỡ tối đa.</summary>
+/// <summary>Tốc độ lớn: lúc đầu nhanh, về sau chậm dần nhưng không bao giờ dừng.</summary>
 public static class Growth
 {
     /// <summary>Icon cỡ này đáng giá mấy bữa: nhỏ (32) được 0,67, vừa (48) được 1, lớn (96) được 2.</summary>
     public static double Worth(float icon) => Math.Clamp(icon / 48, 0.5, 3);
 
-    /// <summary>Mức trưởng thành từ 0 tới 1.</summary>
+    /// <summary>Mức trưởng thành từ 0 tới 1: quyết định màu da, mặt mũi, sức ăn, chứ không phải chiều dài.</summary>
     public static double Maturity(double hours) => 1 - Math.Exp(-hours / Config.GrowHours);
+    /// <summary>Ngược lại: trưởng thành tới đó là lớn bằng nuôi mấy giờ.</summary>
+    public static double HoursAt(double maturity) => -Config.GrowHours * Math.Log(1 - Math.Clamp(maturity, 0, 0.9999));
 
-    /// <summary>Chiều dài cho người chơi đọc: cỡ 1 là một mét. grown là mức trưởng thành từ 0 tới 1.</summary>
-    public static string Metres(double grown) => Written(Config.NewbornSize + (Config.AdultSize - Config.NewbornSize) * grown);
-    /// <summary>Lớn thêm chừng đó phần thì dài thêm bao nhiêu.</summary>
-    public static string MoreMetres(double part) => Written((Config.AdultSize - Config.NewbornSize) * part);
-    static string Written(double metres) => metres.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture).Replace('.', ',') + " m";
+    static double Pace => Config.AdultSize - Config.NewbornSize;
+    /// <summary>Dài mấy mét; cỡ 1 là một mét. Khớp fit() trong server/arena.js.</summary>
+    public static double LengthAt(double hours) => Config.NewbornSize + Pace * Math.Log(1 + Math.Max(0, hours) / Config.GrowHours);
+    /// <summary>Nuôi mấy giờ thì dài tới đó.</summary>
+    public static double HoursTo(double metres) => Pace <= 0 ? 0 : Config.GrowHours * (Math.Exp(Math.Max(0, metres - Config.NewbornSize) / Pace) - 1);
 
-    public static float SizeAt(double hours) => (float)(Config.NewbornSize + (Config.AdultSize - Config.NewbornSize) * Maturity(hours));
+    /// <summary>Chiều dài cho người chơi đọc.</summary>
+    public static string Metres(double hours) => Written(LengthAt(hours));
+    public static string Written(double metres) => metres.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture).Replace('.', ',') + " m";
+
+    public static float SizeAt(double hours) => (float)LengthAt(hours);
+    /// <summary>Dài thêm mấy mét thì lột da một lần.</summary>
+    public static double ShedStep => Math.Max(0.01, Pace * Config.ShedEvery / 100);
 }
 
 /// <summary>Sức ăn.</summary>

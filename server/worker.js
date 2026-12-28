@@ -1,7 +1,7 @@
 // Máy chủ xếp hạng và tài khoản của Nuôi rắn, chạy trên Cloudflare Workers với cơ sở dữ liệu D1. Xem README.md.
 //
 //   GET  /top                                        bảng xếp hạng, con dài nhất đứng đầu
-//   POST /score {user, token, key, name, hours, meals, size}  gửi điểm, phải đang đăng nhập; thêm "view": true để nhận luôn bảng và hạng của mình
+//   POST /score {user, token, key, name, hours, meals, size, reared}  gửi điểm, phải đang đăng nhập; thêm "view": true để nhận luôn bảng và hạng của mình
 //   POST /leave {key}                                rời bảng, xoá hết dữ liệu của mình
 //
 //   GET  /arena                                      vào đấu trường, qua WebSocket; xem arena.js
@@ -23,11 +23,11 @@
 // Máy chủ không tin số người chơi gửi lên. Tuổi rắn không thể tăng nhanh hơn thời gian thật, nên số giờ được công nhận
 // không bao giờ quá START_HOURS cộng thời gian đã trôi qua kể từ lúc tham gia, tính bằng đồng hồ của máy chủ.
 
-import { Room, RULES, current, maturity, raised } from './arena.js';
+import { Room, current, maturity, raised } from './arena.js';
 
 const START_HOURS = 24;      // rắn nuôi từ trước khi tham gia được tính ngay tối đa chừng này, phần dư được cộng dần
 const MEALS_PER_HOUR = 150;  // ăn liên tục, mỗi lượt 3 icon, cũng không nhanh hơn được
-const GROW_HOURS = RULES.grow, BEST_MEAL = 0.3; // khớp với Config.cs: GrowHours, và MealHours nhân 3 cho icon to nhất
+const BEST_MEAL = 0.3;       // khớp với Config.cs: MealHours nhân 3 cho icon to nhất
 const SHOWN = 50, DEEPEST = 1000;        // hiện bao nhiêu người, và đếm hạng tới đâu thì thôi
 const TRIES = 10, COOL = 600; // gõ sai chừng này lần liền thì phải chờ chừng này giây
 const CODE_LIVES = 900, CODE_TRIES = 5;  // mã gửi qua thư sống chừng này giây, và gõ sai được chừng này lần
@@ -88,7 +88,7 @@ async function arenaCount(env) {
 
 /** Tìm người đã tham gia bảng xếp hạng bằng tài khoản; cỡ rắn lấy từ đây chứ không tin máy người chơi. */
 export async function findPlayer(db, key) {
-  const id = await hash(key), row = await db.prepare('SELECT name, size, arena, fed, day FROM players WHERE id = ? AND owner IS NOT NULL').bind(id).first();
+  const id = await hash(key), row = await db.prepare('SELECT name, reared, arena, fed, day FROM players WHERE id = ? AND owner IS NOT NULL').bind(id).first();
   return row && { id, ...row };
 }
 
@@ -185,41 +185,42 @@ export class Arena {
   }
 }
 
-/** Lớn được bao nhiêu, 0..1, tính cả phần đấu trường cho hay lấy; trong bảng, size chỉ là phần tự nuôi. */
-const whole = ({ size, arena }) => arena ? maturity(raised(size) + arena) : size;
-/** Còn thiếu mấy phần nữa mới lớn hết cỡ, tức 1 trừ whole ở trên, tính ngay trong câu lệnh: càng nhỏ thì rắn càng dài. Phải viết y như chỉ mục players_by_length trong schema.sql. */
-const SHORT = `min(1, (1 - size) * exp(-arena / ${GROW_HOURS.toFixed(1)}))`;
+/** Rắn lớn bằng nuôi mấy giờ, tính cả phần đấu trường cho hay lấy: càng nhiều thì càng dài. Phải viết y như chỉ mục players_by_hours trong schema.sql. */
+const GROWN = 'max(0, reared + arena)';
+/** Trả kèm size, mức trưởng thành 0..1, cho app trước bản 1.29.0. */
+const shown = ({ reared, arena, ...p }) => { const grown = Math.max(0, reared + arena); return { ...p, arena, grown, size: maturity(grown) }; };
 /** Dòng nào được hiện trên bảng. */
 const LISTED = '(owner IS NOT NULL OR seen > ?)';
 
 async function score(db, id, body) {
   const name = cleanName(body.name);
   if (!name) return reply({ error: 'name' }, 400);
-  if (![body.hours, body.meals, body.size].every(n => Number.isFinite(n) && n >= 0)) return reply({ error: 'bad_request' }, 400);
+  const claim = body.reared ?? (Number.isFinite(body.size) ? raised(body.size) : NaN); // app trước bản 1.29.0 chỉ gửi size
+  if (![body.hours, body.meals, claim].every(n => Number.isFinite(n) && n >= 0)) return reply({ error: 'bad_request' }, 400);
 
   if (typeof body.user !== 'string' || !NAME.test(body.user) && !isEmail(body.user) || !SECRET.test(body.token)) return reply({ error: 'account' }, 401);
   if (!await db.prepare('SELECT 1 AS yes FROM accounts WHERE user = ? AND token = ?').bind(body.user, await hash(body.token)).first()) return out();
 
   const now = Math.floor(Date.now() / 1000), owner = await hash(body.user);
-  let me = await db.prepare('SELECT name, hours, meals, size, joined, seen, arena, owner FROM players WHERE id = ?').bind(id).first();
+  let me = await db.prepare('SELECT name, hours, meals, reared, joined, seen, arena, owner FROM players WHERE id = ?').bind(id).first();
   if (!me || me.name !== name || me.owner !== owner || now - me.seen >= REST) {
     if (me?.owner !== owner) await db.prepare('DELETE FROM players WHERE owner = ? AND id <> ?').bind(owner, id).run(); // mỗi tài khoản chỉ một con trên bảng
     const joined = me?.joined ?? now;
     const hours = Math.min(body.hours, START_HOURS + (now - joined) / 3600);
     const meals = Math.min(Math.floor(body.meals), Math.floor(hours * MEALS_PER_HOUR));
-    const size = Math.min(body.size, 1 - Math.exp(-(hours + meals * BEST_MEAL) / GROW_HOURS));
+    const reared = Math.min(claim, hours + meals * BEST_MEAL);
     // Rời bảng rồi vào lại thì mang theo phần đấu trường đã lấy, không thì rời bảng là hết gầy. Phần được cho thì chỉ nhận tới một mức.
     const arena = me?.arena ?? Math.max(-1000, Math.min(BACK, Number.isFinite(body.arena) ? body.arena : 0));
-    me = { name, hours, meals, size, joined, seen: now, arena, owner };
-    await db.prepare(`INSERT INTO players (id, name, hours, meals, size, joined, seen, arena, owner) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT (id) DO UPDATE SET name = excluded.name, hours = excluded.hours, meals = excluded.meals, size = excluded.size, seen = excluded.seen, owner = excluded.owner`)
-      .bind(id, name, hours, meals, size, joined, now, arena, owner).run();
+    me = { name, hours, meals, reared, joined, seen: now, arena, owner };
+    await db.prepare(`INSERT INTO players (id, name, hours, meals, size, reared, joined, seen, arena, owner) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT (id) DO UPDATE SET name = excluded.name, hours = excluded.hours, meals = excluded.meals, size = excluded.size, reared = excluded.reared, seen = excluded.seen, owner = excluded.owner`)
+      .bind(id, name, hours, meals, maturity(reared), reared, joined, now, arena, owner).run();
   }
-  const mine = { name: me.name, hours: me.hours, meals: me.meals, size: whole(me), arena: me.arena };
+  const mine = shown({ name: me.name, hours: me.hours, meals: me.meals, reared: me.reared, arena: me.arena });
   if (body.view !== true) return reply({ me: mine });
 
   // Chỉ đếm hạng khi có người xem, và đếm có giới hạn, để không tốn lượt đọc của gói miễn phí.
-  const above = await db.prepare(`SELECT COUNT(*) AS n FROM (SELECT 1 FROM players WHERE ${SHORT} < (SELECT ${SHORT} FROM players WHERE id = ?) AND ${LISTED} LIMIT ?)`).bind(id, now - GRACE, DEEPEST).first();
+  const above = await db.prepare(`SELECT COUNT(*) AS n FROM (SELECT 1 FROM players WHERE ${GROWN} > (SELECT ${GROWN} FROM players WHERE id = ?) AND ${LISTED} LIMIT ?)`).bind(id, now - GRACE, DEEPEST).first();
   return reply({ me: { ...mine, rank: above.n < DEEPEST ? above.n + 1 : null }, top: await top(db, id) });
 }
 
@@ -371,11 +372,12 @@ function cleanSave(raw) {
 const secret = () => [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.toString(16).padStart(2, '0')).join('');
 
 async function top(db, id = '') {
-  const { results } = await db.prepare(`SELECT id, name, hours, meals, size, arena, ${SHORT} AS short FROM players WHERE ${LISTED} ORDER BY ${SHORT} LIMIT ?`).bind(Math.floor(Date.now() / 1000) - GRACE, SHOWN).all();
-  let rank = 0;
-  return results.map(({ id: who, short, ...p }, i) => {
-    p.size = whole(p);
-    if (i === 0 || short > results[i - 1].short) rank = i + 1; // dài bằng nhau thì đồng hạng
+  const { results } = await db.prepare(`SELECT id, name, hours, meals, reared, arena FROM players WHERE ${LISTED} ORDER BY ${GROWN} DESC LIMIT ?`).bind(Math.floor(Date.now() / 1000) - GRACE, SHOWN).all();
+  let rank = 0, last = Infinity;
+  return results.map(({ id: who, ...row }, i) => {
+    const p = shown(row);
+    if (p.grown < last) rank = i + 1; // dài bằng nhau thì đồng hạng
+    last = p.grown;
     return { rank, ...p, ...(who === id && { me: true }) };
   });
 }

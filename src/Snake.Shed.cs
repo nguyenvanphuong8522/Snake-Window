@@ -68,7 +68,7 @@ public sealed partial class Snake
         }
     }
 
-    /// <summary>Cả thân nằm duỗi trên sàn. Tìm mãi không được, vì con vật dài gần bằng màn hình, thì vắt lên tường cũng được.</summary>
+    /// <summary>Cả thân nằm duỗi trên sàn. Tìm mãi không được, vì con vật dài gần bằng màn hình, thì vắt lên tường cũng được; con dài nữa thì đè lên thân mình cũng được.</summary>
     bool CanShed(World world)
     {
         if (_anchored < Count || _bridging || _tight || _coiling || _home || Digesting || Dizzy || Begging) return false;
@@ -76,7 +76,7 @@ public sealed partial class Snake
         for (int k = from; k <= to; k++)
         {
             var a = _trail[k];
-            if (a.Owner >= 0 || Over(k) != 0 || a.Normal == default || a.Normal.Y > 0.5f || a.Normal.Y > -0.99f && _seek < 45) return false;
+            if (a.Owner >= 0 || Over(k) != 0 && _seek < 90 || a.Normal == default || a.Normal.Y > 0.5f && _seek < 90 || a.Normal.Y > -0.99f && _seek < 45) return false;
         }
         return true;
     }
@@ -96,7 +96,7 @@ public sealed partial class Snake
 
     Snake Cast(World world)
     {
-        var husk = new Snake(_scale, default, Skin, _size, 0) { Age = Age, Mode = Mode.Crawling, _lay = new Vector2[Count], _up = new Vector2[Count] };
+        var husk = new Snake(_scale, default, Skin, _length, 0) { Age = Age, Mode = Mode.Crawling, _lay = new Vector2[Count], _up = new Vector2[Count] };
         for (int i = 0; i < Count; i++)
         {
             husk._pos[i] = husk._lay[i] = _pos[i];

@@ -27,6 +27,7 @@ sealed unsafe partial class SnakePainter
     public Hide Trace(Snake snake, int? color, Pattern pattern, List<Vector4> spine, List<Shape> face)
     {
         (Paintjob, Pattern, _above) = (color, pattern, true);
+        Fit(snake.Count);
         Dye(snake.Skin, snake.Age);
         for (int i = 0; i < _snakeShape.Length; i++) _snakeShape[i] = Vector3.Lerp(AboveYoung[i], AboveOld[i], _age);
         (_spacing, _headRadius) = (snake.Spacing, snake.Radius * snake.HeadScale);

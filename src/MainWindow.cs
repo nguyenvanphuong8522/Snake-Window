@@ -233,7 +233,8 @@ sealed class MainWindow : Form
     {
         g.SmoothingMode = SmoothingMode.AntiAlias;
         Pill.FillRound(g, _bar, _bar.Height / 2f, Track);
-        float done = (float)Growth.Maturity(Chosen.Grown);
+        double metres = Growth.LengthAt(Chosen.Grown);
+        float done = (float)(metres - Math.Floor(metres)); // dài mãi không có mức cuối, nên thanh này chạy từ mét đang có tới mét kế tiếp
         var filled = new RectangleF(_bar.X, _bar.Y, Math.Max(_bar.Height, _bar.Width * done), _bar.Height);
         Pill.FillRound(g, filled, _bar.Height / 2f, Leaf);
     }
@@ -273,7 +274,7 @@ sealed class MainWindow : Form
         var time = TimeSpan.FromHours(state.Hours);
         Write(_age, time.TotalHours >= 1 ? $"{(int)time.TotalHours} giờ {time.Minutes}p" : $"{time.Minutes} phút");
         Write(_meals, $"{state.Meals} bữa");
-        Write(_grown, Growth.Metres(grown));
+        Write(_grown, Growth.Metres(state.Grown));
         Write(_rest, _keeper.Chosen.Status);
         Write(_tag, _keeper.RankName is { Length: > 0 } called ? called : "Đặt tên cho rắn");
         string rename = _keeper.Ranked ? "Đổi tên rắn, cả trên bảng xếp hạng" : "Đổi tên rắn";

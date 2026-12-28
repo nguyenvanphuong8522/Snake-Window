@@ -17,7 +17,11 @@ public enum Mode
 /// </summary>
 public sealed partial class Snake
 {
-    public const int Count = 41;
+    /// <summary>Số đốt. Lớn tới cỡ Stout thì thân thôi dày thêm, từ đó dài ra bằng cách mọc thêm đốt.</summary>
+    public int Count { get; private set; }
+    public const int Least = 41;
+    const int MostLinks = 120; // con mười lăm mét; dài hơn nữa thì ngoài desktop chỉ còn con số tăng, để khỏi kín màn hình và nặng máy
+    static float Stout => (float)Config.AdultSize;
     public const float Neck = 0.78f;      // cổ rắn, so với bán kính chỗ to nhất
     public const float WormSegment = 3.4f; // số đốt mô phỏng trong một khoang thân sâu
     const float TrailStep = 2f;
@@ -25,18 +29,24 @@ public sealed partial class Snake
 
     // Lift là độ nâng lên để thân đè qua chính nó sau khi quay đầu; phần bị đè nằm trên vệt ở phía sau, cách Back.
     /// <summary>Điểm bám, lưu theo góc gần nhất của cửa sổ để đi theo khi cửa sổ di chuyển hay đổi cỡ.</summary>
-    readonly record struct Anchor(long Owner, bool Right, bool Bottom, Vector2 Offset, Vector2 Normal, float Lift, float Back, bool Behind = false);
+    readonly record struct Anchor(long Owner, bool Right, bool Bottom, Vector2 Offset, Vector2 Normal, float Lift, float Back, bool Behind = false, Bend Bend = default);
+
+    /// <summary>
+    /// Đang đè lên thân mình mà rẽ sang mặt đứng thì rẽ sớm hơn bình thường một đoạn đúng bằng độ nâng. Phần bị đè rút đi, thân hạ xuống,
+    /// thì những điểm quanh góc phải dồn theo Slide về phía góc, không thì ở đó hở ra một nấc. Back là chỗ bị đè, Whole là lúc rẽ còn đè mấy phần.
+    /// </summary>
+    readonly record struct Bend(Vector2 Slide, float Back, float Whole);
 
     // Thông số theo pixel, đã nhân với tỉ lệ màn hình.
     readonly float _scale;
-    float _size, _wantSize, _spacing, _radius, _waveLength; // thay đổi khi con vật lớn lên
+    float _length, _wantLength, _size, _spacing, _radius, _waveLength; // thay đổi khi con vật lớn lên
     readonly Random _rng;
 
-    readonly Vector2[] _pos = new Vector2[Count], _prev = new Vector2[Count], _vel = new Vector2[Count];
-    readonly Vector2[] _blend = new Vector2[Count]; // sai lệch còn lại khi vừa chuyển từ rơi sang bám
-    readonly float[] _roll = new float[Count];      // lưng quay về phía nào của thân: -1 hoặc 1, 0 là đang lật
-    readonly Vector2[] _bump = new Vector2[Count]; // hướng dội ra khi vừa đập vào cạnh bên, đáy cửa sổ hoặc mép trên màn hình
-    readonly long[] _contact = new long[Count];     // khối mà đốt thân đang nằm lên
+    Vector2[] _pos = [], _prev = [], _vel = [];
+    Vector2[] _blend = []; // sai lệch còn lại khi vừa chuyển từ rơi sang bám
+    float[] _roll = [];      // lưng quay về phía nào của thân: -1 hoặc 1, 0 là đang lật
+    Vector2[] _bump = []; // hướng dội ra khi vừa đập vào cạnh bên, đáy cửa sổ hoặc mép trên màn hình
+    long[] _contact = [];     // khối mà đốt thân đang nằm lên
     readonly Dictionary<long, Box> _lastBoxes = new();
 
     // Vệt bò
@@ -57,6 +67,8 @@ public sealed partial class Snake
     Side _side;
     int _dir = 1;
     float _lift, _liftHold, _back;
+    Bend _folding;            // góc vừa rẽ qua, đang dồn dần cho các điểm sau nó
+    int _foldLeft, _foldReach;
     bool _bridging;
 
     float _slipAt, _slipping; // bò trên cạnh trên màn hình tới lúc nào thì tuột, 1 là vừa đủ thời gian trung bình; đang tuột được mấy giây
@@ -66,7 +78,7 @@ public sealed partial class Snake
 
 
     // Dáng thân khi bám: mỗi đốt cách đầu bao xa dọc theo mặt, và nhô lên khỏi mặt bao nhiêu
-    readonly float[] _along = new float[Count], _rise = new float[Count];
+    float[] _along = [], _rise = [];
 
     // Bước của sâu đo: chân trước bám, đuôi co lên sát đầu làm lưng cong thành vòng, rồi đuôi bám, đầu vươn tới.
     const int ForeLegs = 5, Arch = 30; // số khúc phần chân trước, và phần lưng cong lên; còn lại là chân sau
@@ -81,9 +93,9 @@ public sealed partial class Snake
     int _homeDir;          // đi về phía nào để tới chỗ cuộn
     double _coilEnd;
     float _soft;           // vừa rời vòng khoanh, các đốt còn sít nhau: 1 rồi giảm về 0, để thân giãn ra từ từ chứ không bung lên
-    readonly Vector2[] _coil = new Vector2[Count]; // chỗ nằm của từng đốt, tính từ chót đuôi
-    readonly float[] _coilRoll = new float[Count];  // rắn khoanh: lưng của từng đốt quay về đâu; âm là khúc đang vòng ra phía sau
-    readonly bool[] _behind = new bool[Count];
+    Vector2[] _coil = []; // chỗ nằm của từng đốt, tính từ chót đuôi
+    float[] _coilRoll = [];  // rắn khoanh: lưng của từng đốt quay về đâu; âm là khúc đang vòng ra phía sau
+    bool[] _behind = [];
 
     // Cú nhảy
     bool _tight; // đang nằm trên cửa sổ đã bị kéo lên sát mép trên màn hình
@@ -153,27 +165,53 @@ public sealed partial class Snake
     float _gravity => Config.Gravity * _scale;
     float _crawlSpeed => (Skin == Skin.Worm ? 65 : Config.CrawlSpeed) * _scale * MathF.Sqrt(_size); // con bé bò chậm hơn
 
-    void SetSize(float size)
+    /// <summary>Con dài chừng này thì có mấy khúc.</summary>
+    static int LinksFor(float length) => length <= Stout ? Least - 1 : Math.Min(MostLinks, (int)((Least - 1) * length / Stout));
+
+    void SetSize(float length)
     {
         bool worm = Skin == Skin.Worm;
-        _size = _wantSize = size;
+        _length = _wantLength = length;
+        _size = Math.Min(length, Stout);
+        int links = LinksFor(length);
+        SetCount(links + 1);
         _spacing = (worm ? 5.6f : 9) * BodyScale;
+        if (length > Stout) _spacing *= Math.Min((Least - 1) * length / Stout, MostLinks) / links;
         _radius = (worm ? 7.6f : 6.5f) * BodyScale;
         _waveLength = (worm ? 66 : 108) * BodyScale;
         for (int i = 0; i < Count; i++) _along[i] = i * _spacing;
     }
 
+    /// <summary>Thêm đốt ở chót đuôi, hay bớt đi.</summary>
+    void SetCount(int count)
+    {
+        int had = Count;
+        if (count == had) return;
+        Count = count;
+        Array.Resize(ref _pos, count); Array.Resize(ref _prev, count); Array.Resize(ref _vel, count);
+        Array.Resize(ref _blend, count); Array.Resize(ref _roll, count); Array.Resize(ref _bump, count); Array.Resize(ref _contact, count);
+        Array.Resize(ref _along, count); Array.Resize(ref _rise, count);
+        Array.Resize(ref _coil, count); Array.Resize(ref _coilRoll, count); Array.Resize(ref _behind, count);
+        Array.Resize(ref _frame, count); Array.Resize(ref _rest, count); Array.Resize(ref _sink, count); Array.Resize(ref _stuffed, count);
+        Array.Resize(ref _lax, count); Array.Resize(ref _wall, count); Array.Resize(ref _touched, count);
+        if (had == 0) return;
+        for (int i = had; i < count; i++) (_pos[i], _prev[i], _vel[i], _roll[i]) = (_pos[had - 1], _prev[had - 1], _vel[had - 1], _roll[had - 1]);
+        if (_anchored >= had || _anchored > count) _anchored = count;
+        _heldNode = Math.Min(_heldNode, count - 1);
+    }
+
     /// <summary>Đặt kích thước cần đạt tới; thân sẽ lớn dần lên, hoặc gầy dần đi, trong lúc bò.</summary>
     public void Grow(float size, float age)
     {
-        _wantSize = size;
+        _wantLength = size;
         Age = age;
     }
 
     void ApplyGrowth()
     {
-        if (Math.Abs(_wantSize - _size) < _size * 0.001f || Mode is Mode.Leaping or Mode.Eating || _coiling || Molt is Molt.Rub or Molt.Out) return; // đang cuộn thì đợi dậy rồi lớn
-        float want = _wantSize, next = Math.Clamp(want, _size * 0.998f, _size * 1.002f); // bé lại là vì chết trong đấu trường
+        if (Math.Abs(_wantLength - _length) < _length * 0.001f || Mode is Mode.Leaping or Mode.Eating || _coiling || Molt is Molt.Rub or Molt.Out) return; // đang cuộn thì đợi dậy rồi lớn
+        float want = _wantLength, next = Math.Clamp(want, _length * 0.998f, _length * 1.002f); // bé lại là vì chết trong đấu trường
+        if (Mode != Mode.Crawling && LinksFor(next) != Count - 1) return; // đang rơi hay đang bị nắm thì chưa mọc thêm đốt
         if (Mode == Mode.Crawling)
         {
             // Đợi cả thân đã bám và vệt bò phía sau còn đủ dài cho cái đuôi mới.
@@ -188,7 +226,7 @@ public sealed partial class Snake
             _coilEnd -= shift;
         }
         SetSize(next);
-        _wantSize = want;
+        _wantLength = want;
     }
 
     /// <summary>Con non có đầu to hơn so với thân.</summary>
@@ -236,7 +274,7 @@ public sealed partial class Snake
     {
         var next = new Snake(_scale, _pos[0], skin, size) { Age = Age, _home = _home, _dizzy = _dizzy };
         next._belly.AddRange(_belly);
-        for (int i = 0; i < Count; i++)
+        for (int i = 0; i < next.Count; i++)
         {
             float at = Math.Min(i * next._spacing / _spacing, Count - 1);
             int k = Math.Min((int)at, Count - 2);
@@ -532,15 +570,16 @@ public sealed partial class Snake
         }
 
         int lowest = Math.Max(0, (int)Math.Ceiling((_gripStart - _trailBase) / TrailStep));
-        var last = Center(_trail[at], _radius + Over(at), world);
+        var last = Center(at, _radius, world);
         for (int k = at - 1; k >= lowest; k--)
         {
-            var p = Center(_trail[k], _radius + Over(k), world);
+            var p = Center(k, _radius, world);
             bool joint = (_trail[k].Normal == default) != (_trail[k + 1].Normal == default); // chỗ từ sàn chuyển sang vòng xoắn
             if (Holds(_trail[k], world) && (joint || Vector2.Distance(p, last) < _spacing * 1.2f)) { last = p; continue; }
             _gripStart = _trailBase + (k + 1) * (double)TrailStep;
             CancelStride();
             _anchored = Math.Min(_anchored, 1 + (int)((_head - _gripStart) / _spacing));
+            (_still, _framed) = (Restless, false); // dáng nằm đã ghi không có đoạn vừa buông
             return;
         }
     }
@@ -1013,6 +1052,7 @@ public sealed partial class Snake
         _side = side;
         _dir = dir;
         _lift = _liftHold = _back = 0;
+        _foldLeft = 0;
         _bridging = false;
         _still = Restless;
         _unfolding = 0;
@@ -1040,6 +1080,11 @@ public sealed partial class Snake
         if (!world.TryGet(_owner, out var s)) return;
         bool right = surface.X - s.Box.L > s.Box.R - surface.X, bottom = surface.Y - s.Box.T > s.Box.B - surface.Y;
         var a = new Anchor(_owner, right, bottom, default, normal, _lift, _back);
+        if (_foldLeft > 0)
+        {
+            _foldLeft--;
+            a = a with { Bend = new Bend(_folding.Slide * (_foldLeft / (float)_foldReach), _folding.Back + (_foldReach - _foldLeft) * TrailStep, _folding.Whole) };
+        }
         _trail.Add(a with { Offset = surface - Corner(s.Box, a) });
         if (_liftHold <= 0) return;
         _liftHold -= TrailStep;
@@ -1068,7 +1113,7 @@ public sealed partial class Snake
         int j = Math.Min(i + 1, _trail.Count - 1);
 
         float lift = RadiusAt(node) + _rise[node];
-        var p = Vector2.Lerp(Center(_trail[i], lift + Over(i), world), Center(_trail[j], lift + Over(j), world), (float)(f - i));
+        var p = Vector2.Lerp(Center(i, lift, world), Center(j, lift, world), (float)(f - i));
         world.Confine(ref p, RadiusAt(node)); // khe hẹp sát mép màn hình
         return p;
     }
@@ -1089,6 +1134,30 @@ public sealed partial class Snake
     }
 
     static Vector2 Center(in Anchor a, float lift, World world) => Surface(a, world) + a.Normal * lift;
+
+    /// <summary>Tâm của thân ở điểm bám thứ k, tính cả đoạn thân nó đang đè lên.</summary>
+    Vector2 Center(int k, float lift, World world)
+    {
+        var a = _trail[k];
+        var p = Center(a, lift + Over(k), world);
+        if (a.Bend.Whole <= 0) return p;
+        double tail = _head - _along[^1];
+        return p + a.Bend.Slide * (a.Bend.Whole - Math.Min(a.Bend.Whole, (float)Math.Clamp((_trailBase + k * (double)TrailStep - a.Bend.Back - tail) / (6 * _spacing), 0, 1)));
+    }
+
+    /// <summary>Vừa rẽ qua góc lúc đang đè lên thân: các điểm trước góc dồn tới, các điểm sau góc dồn lui, càng xa góc càng ít.</summary>
+    void FoldCorner(Vector2 ahead, Vector2 after, float back, float whole)
+    {
+        int corner = _trail.Count - 1, reach = (int)(8 * _spacing / TrailStep), far = 0;
+        while (far < reach && corner - far > 0 && _trail[corner - far - 1].Bend.Whole <= 0) far++;
+        for (int n = 0; n < far; n++)
+        {
+            int k = corner - 1 - n;
+            _trail[k] = _trail[k] with { Bend = new Bend(ahead * (1 - n / (float)far), back - (n + 1) * TrailStep, whole) };
+        }
+        (_folding, _foldLeft, _foldReach) = (new Bend(-after, back, whole), reach, reach);
+        _trail[corner] = _trail[corner] with { Bend = _folding };
+    }
 
     void TrimTrail()
     {
@@ -1121,7 +1190,7 @@ public sealed partial class Snake
 
         // Mặt đứng chắn phía trước: tường, hoặc cạnh của cửa sổ khác.
         // Đầu đang cách mặt bò bao nhiêu thì rẽ sang mặt đứng ở đúng khoảng cách ấy, để không bị giật.
-        float over = _lift * Math.Clamp(((Count - 1) * _spacing - _back) / (6 * _spacing), 0, 1);
+        float whole = Math.Clamp(((Count - 1) * _spacing - _back) / (6 * _spacing), 0, 1), over = _lift * whole;
         float clear = RadiusAt(0) * (1 + Wave(_trailBase + _trail.Count * (double)TrailStep)) + over;
         if (!_bridging)
             foreach (var w in world.Segments)
@@ -1141,11 +1210,14 @@ public sealed partial class Snake
                 if (!blocks && !Chance(0.6f)) continue;
 
                 float along = seg.Line + outward * clear;
+                var onward = OnSide(horizontal, 0, _dir);
                 _owner = w.Owner;
                 _side = w.Side;
                 _dir = outward;
                 _bridging = near > clear;
+                (float lift, float back) = (_lift, _back);
                 Append(world, horizontal ? new Vector2(w.Line, along) : new Vector2(along, w.Line), wn);
+                if (over > 0) FoldCorner(onward * lift, normal * lift, back, whole);
                 return Reach.Ok;
             }
 
@@ -1488,9 +1560,9 @@ public sealed partial class Snake
         return false;
     }
 
-    readonly Vector2[] _frame = new Vector2[Count]; // dáng thân lúc vừa nằm yên
-    readonly float[] _rest = new float[Count];      // bề dày của đốt đang áp mặt ở chỗ đó; 0 là không áp mặt
-    readonly float[] _sink = new float[Count];      // chỗ đó phải hạ xuống bao nhiêu
+    Vector2[] _frame = []; // dáng thân lúc vừa nằm yên
+    float[] _rest = [];      // bề dày của đốt đang áp mặt ở chỗ đó; 0 là không áp mặt
+    float[] _sink = [];      // chỗ đó phải hạ xuống bao nhiêu
     float _slid;                                    // từ lúc đó tới giờ đã trườn được mấy đốt
     bool _framed;
 
@@ -1569,8 +1641,8 @@ public sealed partial class Snake
     const float UnfoldTime = 2.5f;
     float Brisk => 170 * _scale * MathF.Sqrt(_size); // gỡ rối vừa đủ nhanh, không hất tung cái đuôi lên
 
-    readonly float[] _stuffed = new float[Count];
-    readonly bool[] _lax = new bool[Count]; // đốt được phép gập hẳn lại trong lúc gỡ rối
+    float[] _stuffed = [];
+    bool[] _lax = []; // đốt được phép gập hẳn lại trong lúc gỡ rối
 
     /// <summary>Đo xem khúc nào đang có mồi bên trong.</summary>
     bool Stuffed()
@@ -1641,8 +1713,8 @@ public sealed partial class Snake
         }
     }
 
-    readonly Vector2[] _wall = new Vector2[Count];   // hướng đẩy ra của mặt mà đốt vừa đụng, trong bước này
-    readonly float[] _touched = new float[Count];    // lúc gần nhất đốt đó còn đụng mặt nào
+    Vector2[] _wall = [];   // hướng đẩy ra của mặt mà đốt vừa đụng, trong bước này
+    float[] _touched = [];    // lúc gần nhất đốt đó còn đụng mặt nào
     float _knock, _knockAge, _loose, _hush;
     bool _leapt;
 

@@ -107,7 +107,7 @@ sealed unsafe partial class PetWindow : Form
         Render();
 
         float knock = Snake.TakeKnock();
-        if (knock > 0 && _keeper.Audible) Thud.Play(knock, (float)State.Size);
+        if (knock > 0 && _keeper.Audible) Thud.Play(knock, Snake.BodyScale / Snake.Scale);
         bool tongue = !Snake.Asleep && !Snake.Dizzy && Snake.JawAngle < 0.002f && SnakePainter.Licking(Snake.Time);
         if (tongue && !_tongue && _keeper.Audible) Hiss.Play();
         _tongue = tongue;
