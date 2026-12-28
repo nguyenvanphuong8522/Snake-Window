@@ -100,6 +100,9 @@ static unsafe class DesktopIcons
     /// </summary>
     public static bool Hide(IReadOnlyList<DesktopIcon> icons)
     {
+#if TUNE
+        if (Twin.HandsOff) return false;
+#endif
         if (icons.Count == 0) return ShowAll();
         try
         {
@@ -133,6 +136,9 @@ static unsafe class DesktopIcons
     /// <summary>Cho mọi icon hiện lại như bình thường. Gọi thừa cũng vô hại.</summary>
     public static bool ShowAll()
     {
+#if TUNE
+        if (Twin.HandsOff) return false;
+#endif
         _holes = [];
         nint frame = Frame();
         return frame != 0 && SetWindowRgn(frame, 0, 1) != 0;

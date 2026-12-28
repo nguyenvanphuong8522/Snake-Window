@@ -29,6 +29,9 @@ sealed partial class Keeper
         _front.Watch(_arena);
         CheckFullscreen();
         BringUp(_arena);
+#if TUNE
+        Twin.Halve(_arena);
+#endif
     }
 
     ArenaClient EnterArena()

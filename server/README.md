@@ -11,10 +11,18 @@
 
 ## Chạy thử trên máy (cần Node 24)
 
+Bấm đúp shortcut **Chơi thử rắn** ngoài desktop rồi bấm một nút: nó tự build bản Tune, bật sân thử và mở app; app tự đăng nhập tài khoản thử nên vào sân được ngay; thoát app 1 hoặc đóng cửa sổ đó là tắt hết. Mất shortcut thì tạo lại:
+
+    powershell -ExecutionPolicy Bypass -File server/choi-thu.ps1 -Shortcut
+
+Tự gõ lệnh thì:
+
     node server/local.mjs
     dotnet run -c Tune
 
 Bản Tune luôn gọi tới `http://localhost:8787`, không bao giờ gửi số thử lên bảng thật. Chạy bài thử: `node --test server/test.mjs server/arena.test.mjs`.
+
+Muốn đưa hai con của mình vào chung một sân: bấm chuột phải vào rắn (hay icon ở khay), chọn **Mở app thứ hai**. App 2 có file lưu riêng (`app2/save.json` cạnh `Snake.exe`) và tài khoản thử riêng, cũng tự đăng nhập. Cửa sổ sân nào đang được chọn thì con đó nghe chuột.
 
 Muốn có vài con rắn thử trong đấu trường thì thêm số con: `node server/local.mjs 8787 6`. Trên mạng không bao giờ có rắn thử.
 

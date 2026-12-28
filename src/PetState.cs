@@ -144,11 +144,16 @@ public sealed class Nest
     static readonly int[] Colors = [0x3F78D0, 0xE39A32, 0x8A5CC8, 0xCF4636, 0x2FA39A, 0xD65A8C, 0x5B5F66];
 
     // Để cạnh file exe, nên chép cả thư mục sang chỗ khác là mang theo được cả đàn.
-    static string FilePath => Path.Combine(AppContext.BaseDirectory, "save.json");
+#if TUNE
+    static string Folder => Twin.Folder;
+#else
+    static string Folder => AppContext.BaseDirectory;
+#endif
+    static string FilePath => Path.Combine(Folder, "save.json");
     static string BackupPath => FilePath + ".bak";
-    static string OldPath => Path.Combine(AppContext.BaseDirectory, "save.old.json"); // bản lưu từ thời chỉ nuôi một con
+    static string OldPath => Path.Combine(Folder, "save.old.json"); // bản lưu từ thời chỉ nuôi một con
 
-    static string EditedPath => Path.Combine(AppContext.BaseDirectory, "save.edited.json"); // file bị sửa tay, giữ lại phòng khi nhầm
+    static string EditedPath => Path.Combine(Folder, "save.edited.json"); // file bị sửa tay, giữ lại phòng khi nhầm
 
     public static Nest Load()
     {
@@ -201,7 +206,7 @@ public sealed class Nest
     {
         var nest = new Nest { Snakes = [whole ?? snake.ToState()], RankName = snake.RankName };
         nest.Seal = SnakePet.Seal.Of(nest.Snakes);
-        try { File.WriteAllText(Path.Combine(AppContext.BaseDirectory, $"save.{DateTime.Now:yyyyMMdd-HHmmss}.json"), JsonSerializer.Serialize(nest)); }
+        try { File.WriteAllText(Path.Combine(Folder, $"save.{DateTime.Now:yyyyMMdd-HHmmss}.json"), JsonSerializer.Serialize(nest)); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 

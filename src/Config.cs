@@ -52,13 +52,13 @@ static class Config
     [Tune("Đấu trường: cách nhìn", "Nhìn xa cỡ nào", 300, 1600, 10)] public static float ArenaView = 620f; // chiều cao cửa sổ thấy được chừng này đơn vị sân
     [Tune("Đấu trường: cách nhìn", "Rắn lớn thì nhìn xa thêm", 0, 400, 10)] public static float ArenaViewGrow = 130f; // nhân với cỡ rắn
     [Tune("Đấu trường: cách nhìn", "Đoán trước đường đi của rắn khác (0 là không)", 0, 1, 0.05)] public static float ArenaGuess = 0f; // 0 là diễn lại những gì đã nhận: trễ một nhịp nhưng mượt; 1 là đúng lúc với rắn của mình nhưng hay giật khi nó đổi hướng
-    [Tune("Luật đấu trường", "Tốc độ bò trong sân", 100, 400, 5)] public static float ArenaSpeed = 190f;
-    [Tune("Luật đấu trường", "Giữ chuột lao nhanh gấp mấy lần", 1, 6, 0.1)] public static float ArenaDash = 2.4f;
+    [Tune("Luật đấu trường", "Tốc độ bò trong sân", 100, 400, 5)] public static float ArenaSpeed = 230f;
+    [Tune("Luật đấu trường", "Giữ chuột lao nhanh gấp mấy lần", 1, 6, 0.1)] public static float ArenaDash = 3f;
     [Tune("Luật đấu trường", "Lao được mấy giây thì hết sức", 0.5, 10, 0.1)] public static float ArenaDashFor = 2f;
     [Tune("Luật đấu trường", "Nghỉ mấy giây thì sức đầy lại", 1, 30, 0.5)] public static float ArenaRest = 6f;
     [Tune("Luật đấu trường", "Vòng quẹo rộng cỡ nào", 5, 60, 1)] public static float ArenaTurn = 14f; // số nhỏ thì quẹo gắt
     [Tune("Luật đấu trường", "Rắn lớn thì quẹo rộng thêm", 0, 40, 1)] public static float ArenaTurnGrow = 11f; // nhân với cỡ rắn
-    [Tune("Luật đấu trường", "Chết thì chờ mấy giây", 3, 120, 1)] public static float ArenaWait = 30f;
+    [Tune("Luật đấu trường", "Chết thì chờ mấy giây", 3, 120, 1)] public static float ArenaWait = 20f;
     [Tune("Luật đấu trường", "Vừa vào được che mấy giây", 0, 10, 0.5)] public static float ArenaShield = 3f;
     [Tune("Luật đấu trường", "Chết mất mấy phần giờ nuôi", 0, 0.3, 0.01)] public static float ArenaLose = 0.04f; // 0,04 là 4%
     [Tune("Luật đấu trường", "Luôn giữ được mấy phần", 0, 1, 0.05)] public static float ArenaKeep = 0.8f; // của số tự nuôi, chết bao nhiêu lần cũng vậy

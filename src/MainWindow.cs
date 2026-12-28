@@ -7,7 +7,11 @@ sealed class MainWindow : Form
 {
     public const string AppName = "Nuôi rắn";
     /// <summary>Tên kèm số phiên bản, lấy từ Version trong Snake.csproj.</summary>
-    public static readonly string Caption = $"{AppName} {typeof(MainWindow).Assembly.GetName().Version!.ToString(3)}";
+    public static readonly string Caption = $"{AppName} {typeof(MainWindow).Assembly.GetName().Version!.ToString(3)}"
+#if TUNE
+        + (Twin.Second ? " · App 2" : "")
+#endif
+        ;
 
     static readonly Color Ink = Color.FromArgb(38, 48, 38), Faint = Color.FromArgb(112, 122, 110), Paper = Color.FromArgb(252, 252, 248),
         Track = Color.FromArgb(232, 236, 224), Leaf = Color.FromArgb(62, 146, 84), Sun = Color.FromArgb(240, 160, 48), Notice = Color.FromArgb(222, 92, 86);

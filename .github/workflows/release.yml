@@ -37,7 +37,8 @@ jobs:
           **Cài đặt:** tải `Snake-Setup.exe` bên dưới rồi chạy. Đang có bản cũ thì nó tự thay bằng bản mới và giữ nguyên dữ liệu nuôi.
 
           **Có gì mới**
-          - Vương miện của rắn hạng nhất to gấp đôi, nhìn rõ hơn.
+          - Đấu trường: rắn bò và lao nhanh hơn, chết chỉ phải chờ 20 giây.
+          - Vương miện của rắn hạng nhất nhỏ lại cho vừa đầu.
 
           **Lưu ý**
           - Cần Windows 10 hoặc 11 (64-bit), không phải cài thêm gì khác.

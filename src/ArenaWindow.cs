@@ -44,6 +44,9 @@ sealed class ArenaWindow : Form
         _enter = enter;
         _ = ArenaShaders.Compiled;
         Text = "Đấu trường · Nuôi rắn";
+#if TUNE
+        if (Twin.Second) Text += " · App 2";
+#endif
         Icon = icon;
         AutoScaleMode = AutoScaleMode.None;
         StartPosition = FormStartPosition.CenterScreen;

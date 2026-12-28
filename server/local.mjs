@@ -99,6 +99,8 @@ export function serve(env, port, extra = 0) {
   room.save = (who, what) => keepArena(env.DB, who, what);
   env.ARENA ??= { idFromName: () => 0, get: () => ({ fetch: async () => Response.json({ playing: room.playing }) }) };
   const beat = setInterval(() => room.run(), 25);
+  const codes = new Map(), post = env.MAIL; // mã vừa gửi, để bản Tune tự đăng ký tài khoản thử; trên mạng không có đường này
+  if (post) env.MAIL = async mail => { codes.set(String(mail.to), mail.subject.slice(0, 6)); return post(mail); };
   const server = createServer(async (req, res) => {
     const chunks = [];
     for await (const c of req) chunks.push(c);
@@ -108,6 +110,10 @@ export function serve(env, port, extra = 0) {
       room.retune(numbers);
       res.writeHead(200, { 'content-type': 'application/json' });
       return res.end('{"ok":true}');
+    }
+    if (req.method === 'GET' && req.url.startsWith('/thu/ma/')) {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify({ digits: codes.get(req.url.slice(8)) ?? null }));
     }
     const answer = await worker.fetch(new Request(`http://localhost${req.url}`, {
       method: req.method, headers: req.headers, ...(chunks.length && { body: Buffer.concat(chunks) }),
