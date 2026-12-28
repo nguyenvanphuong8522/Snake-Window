@@ -404,6 +404,7 @@ sealed partial class Keeper : ApplicationContext
     public bool Ranked => HasRow && SignedIn;
     /// <summary>Con rắn này có dòng trên bảng, kể cả dòng từ hồi chưa bắt đăng nhập.</summary>
     public bool HasRow => _nest.RankKey != null;
+    /// <summary>Tên con rắn, dùng luôn làm biệt danh trên bảng xếp hạng.</summary>
     public string RankName => _nest.RankName ?? "";
     Task _sending = Task.CompletedTask; // mọi lần gửi điểm còn dở
     bool _leavingRank;
@@ -440,6 +441,23 @@ sealed partial class Keeper : ApplicationContext
         _sinceOnline = SaveOnlineEvery; // tài khoản cũng cần biết
         Save();
         return board;
+    }
+
+    /// <summary>
+    /// Đổi tên con rắn. Tên nhận ngay trên máy, đang ở trên bảng xếp hạng thì gửi lên luôn. Trả về câu cần báo cho người chơi;
+    /// Kept là đã đổi trên máy rồi, chỉ bảng xếp hạng là chưa.
+    /// </summary>
+    public async Task<(bool Kept, string? Trouble)> Rename(string typed)
+    {
+        string name = Ranking.Tidy(typed);
+        if (name == RankName) return (true, null);
+        if (!Ranking.IsName(name)) return (false, Cloud.Explain("name"));
+        _nest.RankName = name;
+        _sinceOnline = SaveOnlineEvery; // tài khoản cũng cần biết
+        Save();
+        if (!Ranked) return (true, null);
+        var board = await SendScore(false); // không gửi được thì lần gửi điểm sau mang theo tên mới
+        return (true, board.Error == null ? null : "Đã đổi tên ở máy này.\nChưa nối được bảng xếp hạng, lát nữa sẽ đổi theo.");
     }
 
     public async Task<Board> LeaveRanking()

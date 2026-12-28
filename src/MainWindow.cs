@@ -19,6 +19,8 @@ sealed class MainWindow : Form
     readonly RestSwitch _rest;
     readonly Pill _more, _skins, _arena, _ranks, _account, _sheds;
     readonly Speaker _sound;
+    readonly NameTag _tag;
+    readonly Field _naming; // ô gõ tên, chỉ hiện lúc đang sửa
     readonly Tick _desk;
     readonly Label _ageTitle, _age, _mealsTitle, _meals, _grownTitle, _grown, _color, _pattern, _hint;
     readonly List<Swatch> _swatches = [];
@@ -80,10 +82,24 @@ sealed class MainWindow : Form
         _desk.Click += (_, _) => { _keeper.ToggleDesktopOnly(); Reload(); };
         _tips.SetToolTip(_desk, "Rắn nằm dưới mọi cửa sổ khác.\nThu nhỏ hết cửa sổ (Win + D) thì mới thấy.");
         _home.Controls.Add(_desk);
-        _hint = AddLabel($"Kéo icon ngoài desktop vào con rắn để cho ăn.\nIcon càng to, rắn càng mau lớn.", Notice);
+        _hint = AddLabel(Hint, Notice);
         _sound = new Speaker(_scene);
         _sound.Click += (_, _) => { _keeper.ToggleSound(); Reload(); };
         _scene.Controls.Add(_sound);
+        _tag = new NameTag(_scene);
+        _tag.Click += (_, _) => EditName();
+        _naming = new Field { Visible = false, Hint = "Tên rắn", Behind = _scene.Ground };
+        _naming.Box.TextAlign = HorizontalAlignment.Center;
+        _naming.Box.KeyDown += (_, e) =>
+        {
+            if (e.KeyCode is not (Keys.Enter or Keys.Escape)) return;
+            e.SuppressKeyPress = true;
+            EndName(e.KeyCode == Keys.Enter, true);
+        };
+        _naming.Box.LostFocus += (_, _) => EndName(true, false);
+        _scene.MouseDown += (_, _) => EndName(true, false);
+        _home.MouseDown += (_, _) => EndName(true, false);
+        _scene.Controls.AddRange([_naming, _tag]);
         _ranks = AddPill("Xếp hạng", () => _keeper.ShowRanking());
         _ranks.Trophy = true;
         _account = AddPill("Tài khoản", () => _keeper.ShowAccount());
@@ -176,6 +192,9 @@ sealed class MainWindow : Form
 
         _rest.Font = Face("Segoe UI Semibold", 12.5f);
         _rest.Bounds = Box(12, 12, 130, 28);
+        _tag.Font = _naming.Font = Face("Segoe UI Semibold", 13.5f);
+        _tag.Bounds = Box(100, 164, 160, 23);
+        _naming.Bounds = Box(80, 161, 200, 27);
         _arena.Bounds = Box(40, 270, 280, 50);
         _arena.Font = big;
 
@@ -252,6 +271,9 @@ sealed class MainWindow : Form
         Write(_meals, $"{state.Meals} bữa");
         Write(_grown, Growth.Metres(grown));
         Write(_rest, _keeper.Chosen.Status);
+        Write(_tag, _keeper.RankName is { Length: > 0 } called ? called : "Đặt tên cho rắn");
+        string rename = _keeper.Ranked ? "Đổi tên rắn, cả trên bảng xếp hạng" : "Đổi tên rắn";
+        if (_tips.GetToolTip(_tag) != rename) _tips.SetToolTip(_tag, rename);
         string nap = _keeper.Resting ? "Gọi dậy" : "Cho ngủ";
         if (_rest.AccessibleName != nap) _tips.SetToolTip(_rest, _rest.AccessibleName = nap);
 
@@ -276,6 +298,41 @@ sealed class MainWindow : Form
         _swapping = true; // màu nền và nút chuyển dần sang trạng thái mới
         Blend();
     }
+
+    const string Hint = "Kéo icon ngoài desktop vào con rắn để cho ăn.\nIcon càng to, rắn càng mau lớn.";
+
+    void EditName()
+    {
+        Write(_hint, Hint);
+        _naming.Box.Text = _keeper.RankName;
+        _naming.Visible = true;
+        _tag.Visible = false;
+        _naming.Box.Focus();
+        _naming.Box.SelectAll();
+    }
+
+    /// <summary>Xong việc sửa tên. Bấm Enter mà tên không hợp lệ thì ở lại cho sửa tiếp; bấm ra ngoài thì thôi, giữ tên cũ.</summary>
+    async void EndName(bool save, bool byKey)
+    {
+        if (!_naming.Visible || _ending) return;
+        _ending = true; // ẩn ô gõ đi cũng làm nó mất con trỏ, rồi gọi lại vào đây
+        var work = save ? _keeper.Rename(_naming.Box.Text) : Task.FromResult((Kept: true, Trouble: (string?)null));
+        if (byKey && work.IsCompletedSuccessfully && !work.Result.Kept)
+        {
+            Write(_hint, work.Result.Trouble!);
+            _ending = false;
+            return;
+        }
+        _tag.Visible = true;
+        if (byKey) _tag.Select();
+        _naming.Visible = false;
+        _ending = false;
+        Write(_hint, Hint);
+        Reload();
+        var (kept, trouble) = await work;
+        if (!IsDisposed && kept && trouble != null && !_naming.Visible) Write(_hint, trouble);
+    }
+    bool _ending;
 
     static Color Rgb(int c) => Color.FromArgb(c >> 16 & 255, c >> 8 & 255, c & 255);
 
@@ -424,7 +481,9 @@ sealed class MainWindow : Form
         else if (e.CloseReason == CloseReason.UserClosing)
         {
             e.Cancel = true;
+            EndName(true, false);
             Hide();
+            Write(_hint, Hint);
             GoHome(); // lần sau mở lại là màn hình chính
             _keeper.PanelHidden();
         }
@@ -725,6 +784,60 @@ sealed class RestSwitch : Button
     }
 }
 
+/// <summary>Bảng tên dưới chân con rắn, bấm vào để sửa. Tự rộng ra theo tên và đứng giữa.</summary>
+sealed class NameTag : Button
+{
+    readonly Scene _scene;
+    bool _over;
+
+    public NameTag(Scene scene)
+    {
+        _scene = scene;
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
+        Cursor = Cursors.Hand;
+    }
+
+    protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); _over = true; Invalidate(); }
+    protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); _over = false; Invalidate(); }
+    protected override void OnTextChanged(EventArgs e) { base.OnTextChanged(e); Fit(); }
+    protected override void OnFontChanged(EventArgs e) { base.OnFontChanged(e); Fit(); }
+    protected override void OnSizeChanged(EventArgs e) { base.OnSizeChanged(e); Fit(); }
+
+    const TextFormatFlags Flags = TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine;
+
+    void Fit()
+    {
+        int wide = TextRenderer.MeasureText(Text, Font, Size.Empty, Flags).Width + (int)(Height * 1.65f);
+        if (Width != wide) SetBounds((_scene.Width - wide) / 2, Top, wide, Height);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.TranslateTransform(-Left, -Top);
+        _scene.Ground(g);
+        g.ResetTransform();
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        float h = Height;
+        Pill.FillRound(g, new RectangleF(0.5f, 0.5f, Width - 1.5f, h - 1.5f), h / 2 - 1, _scene.Chip(_over ? 255 : 210));
+        if (Focused && ShowFocusCues)
+        {
+            using var ring = new Pen(_scene.Ink, Math.Max(1, h / 22f)) { DashStyle = DashStyle.Dot };
+            using var around = Pill.Round(new RectangleF(2, 2, Width - 5, h - 5), h / 2 - 3);
+            g.DrawPath(ring, around);
+        }
+        TextRenderer.DrawText(g, Text, Font, new Rectangle((int)(h * 0.5f), 0, Width, Height - 1), _scene.Ink, Flags);
+
+        // Cây bút chì nhỏ sau tên.
+        g.TranslateTransform(Width - h * 0.98f, h * 0.24f);
+        g.ScaleTransform(h * 0.5f, h * 0.5f);
+        using var brush = new SolidBrush(Color.FromArgb(_over ? 255 : 150, _scene.Ink));
+        g.FillPolygon(brush, (PointF[])[new(0.02f, 0.98f), new(0.1f, 0.68f), new(0.32f, 0.9f)]);
+        g.FillPolygon(brush, (PointF[])[new(0.16f, 0.62f), new(0.62f, 0.16f), new(0.84f, 0.38f), new(0.38f, 0.84f)]);
+        g.FillPolygon(brush, (PointF[])[new(0.68f, 0.1f), new(0.78f, 0f), new(1f, 0.22f), new(0.9f, 0.32f)]);
+    }
+}
+
 /// <summary>Nút loa: bật thì có sóng âm, tắt thì có dấu gạch chéo.</summary>
 sealed class Speaker(Scene scene) : RoundIcon(scene.Sky)
 {
@@ -933,14 +1046,20 @@ sealed class Scene : Control
         }
     }
 
-    protected override void OnPaint(PaintEventArgs e)
+    /// <summary>Bầu trời và mấy ngọn đồi: nền sau những thứ đặt dưới chân con rắn.</summary>
+    public void Ground(Graphics g)
     {
-        var g = e.Graphics;
-        float k = _scale, w = Width;
         Sky(g);
         Hill(g, -70, 148, 260, 140, MainWindow.Mix(Color.FromArgb(190, 222, 156), Color.FromArgb(52, 66, 98), _night));
         Hill(g, 170, 152, 280, 140, MainWindow.Mix(Color.FromArgb(178, 214, 142), Color.FromArgb(46, 60, 90), _night));
         Hill(g, -60, 164, 480, 150, MainWindow.Mix(Color.FromArgb(146, 194, 106), Color.FromArgb(36, 50, 74), _night));
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        float k = _scale, w = Width;
+        Ground(g);
 
         if (_model != null)
         {

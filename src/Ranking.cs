@@ -1,5 +1,6 @@
 using System.Net.Http;
 using System.Security.Cryptography;
+using System.Text.RegularExpressions;
 
 namespace SnakePet;
 
@@ -13,8 +14,15 @@ sealed record Board(Ranked? Me, List<Ranked>? Top, string? Error);
 /// Bảng xếp hạng, phải đăng nhập mới lên được. Chỉ gửi điểm sau khi người chơi tự bấm tham gia, và chỉ gửi biệt danh, tuổi, cỡ, số bữa
 /// cùng một khoá ngẫu nhiên để lần sau máy chủ nhận ra.
 /// </summary>
-static class Ranking
+static partial class Ranking
 {
+    // Giống hệt cleanName trong server/worker.js.
+    [GeneratedRegex(@"^(?=.*[\p{L}\p{N}])(?!.*\p{M}{3})[\p{L}\p{M}\p{N} _-]{2,16}$")] private static partial Regex GoodName();
+    [GeneratedRegex(" +")] private static partial Regex Gaps();
+
+    public static string Tidy(string name) => Gaps().Replace(name.Normalize().Trim(), " ");
+    public static bool IsName(string name) => GoodName().IsMatch(name);
+
     public static string NewKey() => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
 
     public static Task<Board> Top() => Ask(HttpMethod.Get, "/top", null);

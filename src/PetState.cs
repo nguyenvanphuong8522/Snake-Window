@@ -116,7 +116,7 @@ public sealed class Nest
     /// <summary>Có kêu khi thè lưỡi không.</summary>
     public bool Sound { get; set; } = true;
 
-    /// <summary>Biệt danh trên bảng xếp hạng, và khoá ngẫu nhiên để máy chủ nhận ra mình; khoá là null khi không tham gia.</summary>
+    /// <summary>Tên con rắn, cũng là biệt danh trên bảng xếp hạng; và khoá ngẫu nhiên để máy chủ nhận ra mình; khoá là null khi không tham gia.</summary>
     public string? RankName { get; set; }
     public string? RankKey { get; set; }
 

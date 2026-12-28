@@ -37,7 +37,7 @@ jobs:
           **Cài đặt:** tải `Snake-Setup.exe` bên dưới rồi chạy. Đang có bản cũ thì nó tự thay bằng bản mới và giữ nguyên dữ liệu nuôi.
 
           **Có gì mới**
-          - Để rắn chạy nhiều ngày vẫn biết có bản mới: mỗi lần mở cửa sổ app là nó hỏi lại, không cần thoát rồi mở lại nữa.
+          - Đặt tên cho rắn: tên hiện ngay dưới chân con rắn trong cửa sổ chính, bấm vào là sửa được. Tên này cũng là biệt danh trên bảng xếp hạng.
 
           **Lưu ý**
           - Cần Windows 10 hoặc 11 (64-bit), không phải cài thêm gì khác.

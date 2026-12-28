@@ -717,6 +717,9 @@ sealed class Field : Control
         Box.LostFocus += (_, _) => Invalidate();
     }
 
+    /// <summary>Vẽ phần nền sau bốn góc bo; không có thì là nền giấy.</summary>
+    public Action<Graphics>? Behind { get; init; }
+
     string _hint = "";
     /// <summary>Chữ mờ cho biết ô này để gõ gì; vẫn hiện khi con trỏ đã ở trong ô, tới lúc gõ mới mất.</summary>
     public string Hint { set { if (_hint == value) return; Box.AccessibleName = _hint = value; if (Box.IsHandleCreated) Suggest(); } }
@@ -735,7 +738,13 @@ sealed class Field : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
-        g.Clear(RankPage.Paper);
+        if (Behind == null) g.Clear(RankPage.Paper);
+        else
+        {
+            g.TranslateTransform(-Left, -Top);
+            Behind(g);
+            g.ResetTransform();
+        }
         g.SmoothingMode = SmoothingMode.AntiAlias;
         float line = Height / (Box.Focused ? 18f : 26f);
         var r = new RectangleF(line / 2, line / 2, Width - line - 1, Height - line - 1);

@@ -52,7 +52,7 @@ static class Cloud
 
     public static string Explain(string code) => code switch
     {
-        "name" => "Biệt danh dài 2 tới 16 ký tự, chỉ gồm chữ, số, dấu cách và gạch ngang.",
+        "name" => "Tên dài 2 tới 16 ký tự, chỉ gồm chữ, số, dấu cách và gạch ngang.",
         "taken" => "Email này đã có tài khoản. Bạn chọn Đăng nhập nhé.",
         "login" => "Sai email hoặc mật khẩu.",
         "locked" => "Gõ sai nhiều lần quá. Bạn chờ mười phút rồi thử lại nhé.",
