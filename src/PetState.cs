@@ -33,6 +33,9 @@ public sealed class PetState
     /// <summary>Đấu trường đã cho thêm mấy giờ nuôi nhờ ăn hạt, hay lấy bớt vì chết; máy chủ tính, ở đây chỉ nhớ lại.</summary>
     public double Arena { get; set; }
 
+    /// <summary>Những gì còn trong bụng chưa tiêu, cái ăn trước nằm trước. Phải nhớ, không thì thoát ra mở lại là đói ngay và ăn tiếp được.</summary>
+    public List<Eaten> Belly { get; set; } = [];
+
     /// <summary>Lần lột da gần nhất thì đã lớn tới đâu, 0..1; và những lớp da đã lột, cũ trước mới sau.</summary>
     public double ShedAt { get; set; }
     public List<OldSkin> Skins { get; set; } = [];
@@ -64,6 +67,8 @@ public sealed class PetState
             if (SnakeColor is < 0 or > 0xFFFFFF) SnakeColor = null;
             if (!Enum.IsDefined(Pattern)) Pattern = default;
             if (!double.IsFinite(ShedAt) || ShedAt is < 0 or > 1) ShedAt = 0;
+            Belly ??= [];
+            Belly.RemoveAll(e => e is not { Id: not null, Name: not null } || !Eaten.Whole(e.Id) || !float.IsFinite(e.Age) || !float.IsFinite(e.At) || !float.IsFinite(e.Size));
             Skins ??= [];
             Skins.RemoveAll(s => s is null || !double.IsFinite(s.Grown) || !double.IsFinite(s.Hours) || !Enum.IsDefined(s.Pattern));
             return true;
@@ -73,6 +78,23 @@ public sealed class PetState
 
 /// <summary>Một lớp da đã lột: hôm nào, lúc đó lớn tới đâu (0..1), nuôi được mấy giờ, và đang mặc màu gì.</summary>
 public sealed record OldSkin(DateTime When, double Grown, double Hours, int? Color, [property: JsonConverter(typeof(JsonStringEnumConverter<Pattern>))] Pattern Pattern);
+
+/// <summary>Một icon đang nằm trong bụng: icon nào, nuốt được mấy giây rồi, đã trôi tới đốt thứ mấy, và to cỡ nào.</summary>
+public sealed record Eaten(byte[] Id, string Name, float Age, float At, float Size)
+{
+    /// <summary>Id sẽ được đưa cho Windows đọc, nên phải đúng khuôn: từng đoạn ghi độ dài ở đầu, hết thì là 0.</summary>
+    internal static bool Whole(byte[] id)
+    {
+        for (int at = 0; at + 2 <= id.Length;)
+        {
+            int size = BitConverter.ToUInt16(id, at);
+            if (size == 0) return true;
+            if (size < 2) return false;
+            at += size;
+        }
+        return false;
+    }
+}
 
 /// <summary>Cả đàn rắn và những gì cần nhớ giữa các lần mở.</summary>
 public sealed class Nest
@@ -143,7 +165,7 @@ public sealed class Nest
         {
             var s = nest.Snakes[i];
             var was = i < real?.Count ? real[i] : new PetState();
-            (s.Hours, s.Meals, s.Bonus, s.Arena) = (was.Hours, was.Meals, was.Bonus, was.Arena);
+            (s.Hours, s.Meals, s.Bonus, s.Arena, s.Belly) = (was.Hours, was.Meals, was.Bonus, was.Arena, was.Belly);
         }
 #endif
         return nest;

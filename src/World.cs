@@ -16,7 +16,7 @@ public readonly record struct Box(float L, float T, float R, float B)
         p.X > L + inset && p.X < R - inset && p.Y > T + inset && p.Y < B - inset;
 }
 
-/// <summary>Một khối rắn có thể bám: cửa sổ ứng dụng, hoặc sàn/tường của màn hình.</summary>
+/// <summary>Một khối rắn có thể bám: cửa sổ ứng dụng, hoặc sàn/tường/trần của màn hình.</summary>
 public readonly record struct Solid(long Id, Box Box, Edges Edges, bool IsScreen);
 
 /// <summary>Đoạn cạnh đang nhìn thấy được. Line là toạ độ cố định, [A,B] là khoảng dọc theo cạnh.
@@ -76,6 +76,7 @@ public sealed class World
         Add(new Solid(id, new Box(wa.L, wa.B, wa.R, wa.B + Thick), Edges.Top, true));            // sàn
         Add(new Solid(id - 1, new Box(wa.L - Thick, wa.T, wa.L, wa.B), Edges.Right, true));      // tường trái
         Add(new Solid(id - 2, new Box(wa.R, wa.T, wa.R + Thick, wa.B), Edges.Left, true));       // tường phải
+        Add(new Solid(id - 3, new Box(wa.L, wa.T - Thick, wa.R, wa.T), Edges.Bottom, true));     // cạnh trên, bò treo ngược
     }
 
     void Add(Solid s)
@@ -119,6 +120,7 @@ public sealed class World
                 var probe = new Vector2(line + (side == Side.Right ? -8 : 8), (a + b) / 2);
                 foreach (var w in Screens) if (w.Contains(probe)) return;
             }
+            if (side == Side.Bottom) { AddCeiling(solid.Id, line, a, b); return; }
             Segments.Add(new Segment(solid.Id, side, line, a, b));
             return;
         }
@@ -161,6 +163,27 @@ public sealed class World
                 float ca = Math.Max(sa, horizontal ? w.L : w.T), cb = Math.Min(sb, horizontal ? w.R : w.B);
                 if (cb - ca >= 12) Segments.Add(new Segment(solid.Id, side, line, ca, cb, tight));
             }
+    }
+
+    /// <summary>Cạnh trên của màn hình; quãng nào có màn hình khác nằm ngay phía trên thì không có gì để bám.</summary>
+    void AddCeiling(long id, float line, float a, float b)
+    {
+        _spans.Clear();
+        _spans.Add((a, b));
+        foreach (var w in Screens)
+        {
+            if (line - 8 < w.T || line - 8 > w.B) continue;
+            _tmp.Clear();
+            foreach (var (sa, sb) in _spans)
+            {
+                if (w.R <= sa || w.L >= sb) { _tmp.Add((sa, sb)); continue; }
+                if (w.L > sa) _tmp.Add((sa, w.L));
+                if (w.R < sb) _tmp.Add((w.R, sb));
+            }
+            _spans.Clear();
+            _spans.AddRange(_tmp);
+        }
+        foreach (var (sa, sb) in _spans) if (sb - sa >= 12) Segments.Add(new Segment(id, Side.Bottom, line, sa, sb));
     }
 
     /// <summary>Điểm trên khối này có còn lộ ra (không bị cửa sổ khác che) hay không.</summary>

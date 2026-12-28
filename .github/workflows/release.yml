@@ -37,6 +37,11 @@ jobs:
           **Cài đặt:** tải `Snake-Setup.exe` bên dưới rồi chạy. Đang có bản cũ thì nó tự thay bằng bản mới và giữ nguyên dữ liệu nuôi.
 
           **Có gì mới**
+          - Rắn bò được cả cạnh trên màn hình, treo ngược người. Lâu lâu nó tuột tay rơi xuống.
+          - Thoát app lúc rắn còn no thì mở lại nó vẫn no, tiêu tiếp từ chỗ đang dở.
+          - Đấu trường: hai con đâm đầu vào nhau thì chỉ một con chết, là con đâm thẳng vào đầu con kia hơn. Giữ chuột lao nhanh hơn trước.
+          - Đấu trường: vị trí rắn khác hiện sát thực tế hơn, bớt trễ.
+          - Sửa lỗi thân rắn đôi khi bật về dáng nằm cũ khi mất chỗ bám.
           - Rắn chết trong đấu trường để lại hạt dọc thân. Ăn hạt thì rắn lớn thêm, và con ngoài desktop lớn theo.
           - Mỗi lần chết trong đấu trường, rắn bé đi một chút, cả ngoài desktop. Có mức chặn dưới nên không bị teo mãi.
           - Cỡ rắn giờ ghi bằng mét thay cho phần trăm.

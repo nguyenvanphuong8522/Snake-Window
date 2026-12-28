@@ -76,7 +76,7 @@ public sealed partial class Snake
         for (int k = from; k <= to; k++)
         {
             var a = _trail[k];
-            if (a.Owner >= 0 || Over(k) != 0 || a.Normal == default || a.Normal.Y > -0.99f && _seek < 45) return false;
+            if (a.Owner >= 0 || Over(k) != 0 || a.Normal == default || a.Normal.Y > 0.5f || a.Normal.Y > -0.99f && _seek < 45) return false;
         }
         return true;
     }

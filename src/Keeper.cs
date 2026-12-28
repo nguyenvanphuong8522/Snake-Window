@@ -120,6 +120,7 @@ sealed partial class Keeper : ApplicationContext
             pet.Arrive();
         }
         _sinceLayer = 1;
+        _sinceHide = 4; // con vừa tới có thể còn icon trong bụng từ lần trước
         Wake();
     }
 
@@ -502,6 +503,7 @@ sealed partial class Keeper : ApplicationContext
     public void Save()
     {
         _sinceSave = 0;
+        foreach (var pet in _pets) pet.Remember();
         if (_nest.Save() || _saveFailed) return;
         _saveFailed = true; // chỉ báo một lần
         _tray.ShowBalloonTip(8000, MainWindow.AppName, "Không lưu được dữ liệu nuôi rắn: thư mục chứa Snake.exe không cho ghi file.", ToolTipIcon.Warning);
@@ -519,7 +521,11 @@ sealed partial class Keeper : ApplicationContext
         _arena?.Close();
         _panel?.Dispose();
         _front.Dispose();
-        foreach (var pet in _pets) pet.Depart();
+        foreach (var pet in _pets)
+        {
+            pet.Remember();
+            pet.Depart();
+        }
         Hiss.Hold(false);
         Thud.Hold(false);
         Hiss.Stop();

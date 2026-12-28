@@ -77,6 +77,7 @@ static class Config
     // Chuyển động
     [Tune("Chuyển động", "Tốc độ bò", 20, 400, 5)] public static float CrawlSpeed = 80f; // pixel mỗi giây với con cỡ 1
     [Tune("Chuyển động", "Trọng lực", 400, 6000, 100)] public static float Gravity = 5000f;
+    [Tune("Chuyển động", "Bò cạnh trên mấy giây thì tuột (0 là không)", 0, 600, 5)] public static float CeilingSlip = 60f; // trung bình, chỉ tính lúc đang ở cạnh trên màn hình
 
     // Lúc bị nắm lên bằng chuột
     [Tune("Khi bị nắm", "Nặng tay (0,1 là nhẹ tênh)", 0.1, 3, 0.1)] public static float HeldWeight = 1f; // con to tự nặng hơn con bé

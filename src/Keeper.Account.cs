@@ -35,6 +35,7 @@ sealed partial class Keeper
         var (mine, kept) = (Mine, _nest.Get(0));
         var (reply, code) = await Account.Login(user, proof, keepMine ? mine : null);
         if (reply is not { Token: { } token, Save: { } save }) return Cloud.Explain(code ?? "broken");
+        foreach (var pet in _pets) pet.Remember();
         var other = keepMine ? found : mine;
         if (!other.Fresh && !other.Same(keepMine ? mine : save)) Nest.PutAway(other, keepMine ? null : kept);
         if (keepMine)
@@ -44,7 +45,7 @@ sealed partial class Keeper
         else
         {
             var state = _nest.Snakes[0] = save.ToState();
-            if (mine.Same(save)) (state.ShedAt, state.Skins) = (kept.ShedAt, kept.Skins); // vẫn con ấy; bộ da chỉ có ở máy này
+            if (mine.Same(save)) (state.ShedAt, state.Skins, state.Belly) = (kept.ShedAt, kept.Skins, kept.Belly); // vẫn con ấy; bộ da và đồ trong bụng chỉ có ở máy này
             (_nest.RankKey, _nest.RankName) = (save.RankKey, save.RankName ?? _nest.RankName);
             Replace();
         }

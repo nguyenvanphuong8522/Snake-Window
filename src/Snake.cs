@@ -59,6 +59,9 @@ public sealed partial class Snake
     float _lift, _liftHold, _back;
     bool _bridging;
 
+    float _slipAt, _slipping; // bò trên cạnh trên màn hình tới lúc nào thì tuột, 1 là vừa đủ thời gian trung bình; đang tuột được mấy giây
+    const float SlipTime = 0.9f;
+
     float _speed, _pause, _nextPause, _nextLeap, _crouch, _fallTime, _ghost, _time;
 
 
@@ -295,7 +298,7 @@ public sealed partial class Snake
         _trail.Clear();
         _fallTime = 0;
         _speed = 0;
-        _crouch = 0;
+        _crouch = _slipping = 0;
         Array.Clear(_blend);
         Array.Clear(_contact);
         _thrown = false;
@@ -568,16 +571,17 @@ public sealed partial class Snake
         if (Mode != Mode.Crawling) return;
         if (_home && !_coiling && !Dizzy && !(_owner < 0 && _side == Side.Top)) { LetGo(); return; } // xuống sàn trước đã
 
-        if (Molt == Molt.Seek && _owner > 0 && _anchored == Count && _crouch <= 0 && !Dizzy) { LetGo(); return; } // sắp lột da: xuống sàn mà nằm
+        if (Molt == Molt.Seek && (_owner > 0 || OnCeiling) && _anchored == Count && _crouch <= 0 && !Dizzy) { LetGo(); return; } // sắp lột da: xuống sàn mà nằm
 
         if (_coiling && !_home && Skin == Skin.Snake) { LieDown(); return; }
+        if ((OnCeiling || _slipping > 0) && Slip(h)) return;
 
         float target = _pause > 0 || _crouch > 0 ? 0 : _crawlSpeed * (1 + 0.18f * MathF.Sin(_time * 5));
         if (_coiling) target = _crawlSpeed * 2 * (_home ? Math.Clamp((float)(_coilEnd - _head) / (8 * _spacing), 0.12f, 1) : 1);
         else if (_home) target = _crawlSpeed * 3.5f;
         else if (_tight) target = _crawlSpeed * 3; // bị ép sát mép trên màn hình: bò nhanh ra chỗ khác cho khỏi che thanh tiêu đề
         target *= Dizzy || Begging && !_coiling ? 0 : 1 + (Config.FullSpeed - 1) * _heavy; // thấy mồi thì đứng chờ; chưa tiêu hết thì bò ì ạch
-        if (Molt == Molt.Rub) target = 0;
+        if (Molt == Molt.Rub || _slipping > 0) target = 0;
         else if (Molt == Molt.Out && !_home) target *= 0.8f + 0.5f * MathF.Sin(_time * 3.4f); // rướn từng nhịp ra khỏi da cũ
         else target *= 1 - 0.25f * Cloud;
         _speed += (target - _speed) * Math.Min(1, h * 7);
@@ -598,6 +602,41 @@ public sealed partial class Snake
             _contact[i] = 0;
         }
         _reblend = false;
+    }
+
+    /// <summary>Đầu đang ở cạnh trên của màn hình, thân treo ngược.</summary>
+    bool OnCeiling => _owner < 0 && _side == Side.Bottom;
+
+    /// <summary>
+    /// Bò trên cạnh trên lâu lâu lại tuột: đuôi rời ra trước, thõng xuống, rồi cả thân nặng quá kéo nốt cái đầu rơi theo.
+    /// Trả về true nếu vừa buông hẳn.
+    /// </summary>
+    bool Slip(float h)
+    {
+        if (_slipping <= 0)
+        {
+            if (Config.CeilingSlip <= 0) return false;
+            if (_slipAt <= 0) _slipAt = Range(0.4f, 1.6f);
+            _slipAt -= h / Config.CeilingSlip;
+            // Hơn nửa thân đã sang cạnh trên thì mới tuột, chứ đang còn bám tường thì chưa.
+            if (_slipAt > 0) return false;
+            _slipAt = 1e-6f;
+            if (_anchored < Count || _coiling || Begging || AnchorAt(_head - (Count / 2) * _spacing).Normal.Y < 0.99f) return false;
+            _slipAt = 0;
+            CancelStride();
+        }
+        _slipping += h;
+        _pause = 0;
+        _still = Restless;
+        float t = _slipping / SlipTime;
+        if (t >= 1)
+        {
+            StartFalling();
+            _ghost = 0.12f;
+            return true;
+        }
+        _gripStart = Math.Max(_gripStart, _head - _along[^1] * (1 - 0.85 * t * t));
+        return false;
     }
 
     /// <summary>Đầu tiến đều dọc theo mặt. Trả về false nếu không còn bám nữa.</summary>
@@ -948,7 +987,7 @@ public sealed partial class Snake
 
         _nextPause -= h;
         if (!Digesting) _nextLeap -= h;
-        if (_nextPause <= 0)
+        if (_nextPause <= 0 && !OnCeiling) // cạnh trên hay có thanh tiêu đề và các nút của cửa sổ: bò qua chứ không nằm lại đó
         {
             _pause = Range(1.2f, 4.5f);
             _nextPause = Range(6, 16);
@@ -1089,7 +1128,7 @@ public sealed partial class Snake
             {
                 if (w.Horizontal == horizontal || w.Tight) continue;
                 var wn = World.Normal(w.Side);
-                if ((int)(wn.X + wn.Y) != -_dir || (_home || Molt != Molt.None) && w.Owner > 0) continue; // đang về chỗ nghỉ hay sắp lột da thì không leo lên cửa sổ
+                if ((int)(wn.X + wn.Y) != -_dir || (_home || Molt != Molt.None) && (w.Owner > 0 || w.Side == Side.Bottom)) continue; // đang về chỗ nghỉ hay sắp lột da thì không leo lên cửa sổ hay cạnh trên màn hình
 
                 float ahead = (w.Line - _dir * clear - t) * _dir;
                 bool blocks = Math.Abs(w.Line - end) <= 4 || w.Owner < 0;
@@ -1346,7 +1385,12 @@ public sealed partial class Snake
 
     void SolveBody(float h, World world)
     {
-        if (_anchored == Count) { UpdateVelocities(h); return; }
+        if (_anchored == Count)
+        {
+            (_still, _framed) = (Restless, false); // dáng nằm ghi từ trước không còn đúng nữa
+            UpdateVelocities(h);
+            return;
+        }
 
         bool stuffed = Stuffed();
         Array.Clear(_lax);

@@ -102,6 +102,17 @@ public sealed partial class Snake
         return true;
     }
 
+    /// <summary>Những gì đang trong bụng, để lưu lại lúc thoát; cái nuốt trước nằm trước.</summary>
+    public IEnumerable<(float Age, float At, float Size)> Stomach => _belly.Select(m => (m.Age, m.At, m.Size));
+
+    /// <summary>Lần trước thoát ra lúc bụng còn đồ: để lại vào chỗ cũ, tiêu tiếp từ đó.</summary>
+    public void Refill(float age, float at, float size)
+    {
+        var m = new Morsel { Age = Math.Max(0, age), At = Math.Clamp(at, 0, 22), Size = Math.Clamp(size, 0.8f, 1.5f) };
+        m.Bulge = Math.Clamp((Config.DigestSeconds - m.Age) / 10, 0, 1);
+        _belly.Add(m);
+    }
+
     /// <summary>Gọi theo thời gian thật, kể cả khi con vật đang ẩn.</summary>
     public void Digest(float dt)
     {

@@ -33,6 +33,12 @@ sealed unsafe partial class PetWindow : Form
         AllowDrop = true;
         TryColor(state.SnakeColor);
         Snake = new Snake(DeviceDpi / 96f, default, Skin.Snake, state.Size);
+        foreach (var e in state.Belly)
+        {
+            Snake.Refill(e.Age, e.At, e.Size);
+            _meals.Add(new DesktopIcon(e.Id, e.Name));
+        }
+        _swallowed = true; // bữa nào còn trong bụng thì đã được tính từ lần trước
         _hwnd = Handle;
     }
 
@@ -188,6 +194,14 @@ sealed unsafe partial class PetWindow : Form
         _swallowed = false;
         _keeper.HideIcons();
         _keeper.Wake();
+    }
+
+    /// <summary>Ghi những gì trong bụng vào chỗ sẽ được lưu. Bữa đang ăn dở chưa được tính thì cũng không ghi.</summary>
+    public void Remember()
+    {
+        var belly = Snake.Stomach.ToList();
+        int counted = Math.Min(belly.Count, _swallowed ? _meals.Count : _meals.Count - 1);
+        State.Belly = [.. belly.Take(counted).Select((m, i) => new Eaten(_meals[i].Id, _meals[i].Name, m.Age, m.At, m.Size))];
     }
 
     /// <summary>Tiêu xong icon nào thì icon đó hiện lại.</summary>
