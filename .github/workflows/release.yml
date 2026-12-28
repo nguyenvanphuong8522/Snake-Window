@@ -37,7 +37,9 @@ jobs:
           **Cài đặt:** tải `Snake-Setup.exe` bên dưới rồi chạy. Đang có bản cũ thì nó tự thay bằng bản mới và giữ nguyên dữ liệu nuôi.
 
           **Có gì mới**
-          - Đặt tên cho rắn: tên hiện ngay dưới chân con rắn trong cửa sổ chính, bấm vào là sửa được. Tên này cũng là biệt danh trên bảng xếp hạng.
+          - Rắn hạng nhất trên bảng xếp hạng đội vương miện.
+          - Đấu trường: rắn khác bò mượt hơn, bớt giật khi nó đổi hướng.
+          - Bảng xếp hạng gọn hơn, xem được nhiều người hơn. Đổi tên thì bấm vào tên rắn ở cửa sổ chính.
 
           **Lưu ý**
           - Cần Windows 10 hoặc 11 (64-bit), không phải cài thêm gì khác.

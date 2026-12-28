@@ -55,7 +55,7 @@ sealed partial class Keeper
     }
 
     /// <summary>Để rắn vào sân đúng cỡ mới nhất. Không gửi được thì vào với cỡ máy chủ đang nhớ.</summary>
-    Task SendScoreFirst() => Ranked && !_leavingRank ? SendScore(false) : Task.CompletedTask;
+    Task SendScoreFirst() => Ranked ? SendScore(false) : Task.CompletedTask;
 
     sealed record Crowd(int Playing);
 

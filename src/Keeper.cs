@@ -266,7 +266,7 @@ sealed partial class Keeper : ApplicationContext
         if (_sinceRank >= 3600)
         {
             _sinceRank = 0;
-            if (Ranked && !_leavingRank && Cloud.Available) _ = SendScore(false); // lỗi mạng thì thôi, giờ sau gửi lại
+            if (Ranked && Cloud.Available) _ = SendScore(false); // lỗi mạng thì thôi, giờ sau gửi lại
         }
         _sinceOnline += dt;
         if (_sinceOnline >= SaveOnlineEvery)
@@ -406,8 +406,6 @@ sealed partial class Keeper : ApplicationContext
     public bool HasRow => _nest.RankKey != null;
     /// <summary>Tên con rắn, dùng luôn làm biệt danh trên bảng xếp hạng.</summary>
     public string RankName => _nest.RankName ?? "";
-    Task _sending = Task.CompletedTask; // mọi lần gửi điểm còn dở
-    bool _leavingRank;
 
     public void ShowRanking(bool forArena = false)
     {
@@ -415,12 +413,7 @@ sealed partial class Keeper : ApplicationContext
         _panel!.ShowBoard(forArena);
     }
 
-    public Task<Board> SendScore(bool view)
-    {
-        var sent = Heed(Ranking.Send(User, _nest.Token ?? "", _nest.RankKey!, RankName, _nest.Get(0), view));
-        _sending = _sending.IsCompleted ? sent : Task.WhenAll(_sending, sent);
-        return sent;
-    }
+    public Task<Board> SendScore(bool view) => Heed(Ranking.Send(User, _nest.Token ?? "", _nest.RankKey!, RankName, _nest.Get(0), view));
 
     /// <summary>Máy chủ nói máy này không còn đăng nhập nữa thì để phần tài khoản lo: báo cho người chơi và thôi gửi.</summary>
     async Task<Board> Heard(Task<Board> sent)
@@ -458,23 +451,6 @@ sealed partial class Keeper : ApplicationContext
         if (!Ranked) return (true, null);
         var board = await SendScore(false); // không gửi được thì lần gửi điểm sau mang theo tên mới
         return (true, board.Error == null ? null : "Đã đổi tên ở máy này.\nChưa nối được bảng xếp hạng, lát nữa sẽ đổi theo.");
-    }
-
-    public async Task<Board> LeaveRanking()
-    {
-        if (_nest.RankKey is not { } key) return await Ranking.Top();
-        _leavingRank = true;
-        try
-        {
-            await _sending; // điểm đang gửi dở mà tới sau lệnh xoá thì tên lại hiện lên bảng
-            var board = await Ranking.Leave(key);
-            if (board.Error != null) return board;
-            _nest.RankKey = null;
-            _sinceOnline = SaveOnlineEvery;
-            Save();
-        }
-        finally { _leavingRank = false; }
-        return await Ranking.Top();
     }
 
     /// <summary>Gọi được từ luồng khác, khi người dùng mở chương trình thêm lần nữa.</summary>

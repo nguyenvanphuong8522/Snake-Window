@@ -10,7 +10,7 @@
     <AssemblyName>Snake</AssemblyName>
     <Product>Nuôi rắn</Product>
     <AssemblyTitle>Nuôi rắn</AssemblyTitle>
-    <Version>1.28.0</Version>
+    <Version>1.28.1</Version>
     <NoWarn>$(NoWarn);WFO1000</NoWarn> <!-- không dùng trình thiết kế giao diện -->
     <ApplicationIcon>app.ico</ApplicationIcon>
     <Nullable>enable</Nullable>

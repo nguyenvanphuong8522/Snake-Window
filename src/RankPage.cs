@@ -15,13 +15,13 @@ sealed class RankPage : Panel
     readonly RankCard _card = new();
     readonly Label _head, _note;
     readonly Field _name = new() { Hint = "Biệt danh của bạn" };
-    readonly Pill _join, _rename, _leave, _cancel, _enter;
+    readonly Pill _join, _enter;
     readonly bool _forArena;
     readonly Reloader _refresh;
     readonly BackArrow _back;
     readonly ToolTip _tips = new();
     readonly List<Font> _fonts = [];
-    bool _busy, _naming; // _naming: đã tham gia và đang gõ tên mới
+    bool _busy;
     List<Ranked> _top = [];
     Ranked? _me;
     RankLook _look = null!;
@@ -45,9 +45,6 @@ sealed class RankPage : Panel
             return pill;
         }
         _join = Add("Tham gia", Leaf, Color.White, Join);
-        _rename = Add("Đổi tên", Track, Ink, () => { Naming(true); return Task.CompletedTask; });
-        _leave = Add("Rời bảng", Track, Ink, Quit);
-        _cancel = Add("Huỷ", Track, Ink, () => { Naming(false); return Task.CompletedTask; });
         _enter = Add("Đăng nhập", Leaf, Color.White, () => { _keeper.ShowAccount("Đăng nhập để lên bảng xếp hạng", () => _keeper.ShowRanking(_forArena)); return Task.CompletedTask; });
         _refresh = new Reloader(_podium.Backdrop) { AccessibleName = "Tải lại" };
         _refresh.Click += async (_, _) => await Look();
@@ -55,12 +52,11 @@ sealed class RankPage : Panel
         _podium.Controls.Add(_refresh);
         _name.Box.KeyDown += async (_, e) =>
         {
-            if (e.KeyCode is not (Keys.Enter or Keys.Escape)) return;
+            if (e.KeyCode != Keys.Enter) return;
             e.SuppressKeyPress = true;
-            if (e.KeyCode == Keys.Enter) await Join();
-            else if (_naming) Naming(false);
+            await Join();
         };
-        Controls.AddRange([_podium, _list, _card, _head, _note, _name, _join, _rename, _leave, _cancel, _enter]);
+        Controls.AddRange([_podium, _list, _card, _head, _note, _name, _join, _enter]);
         _podium.Picked += Peek;
         _list.Picked += Peek;
         _card.Picked += Peek;
@@ -88,9 +84,7 @@ sealed class RankPage : Panel
         _podium.Dress(look);
         _back.Bounds = Box(12, 12, 28, 28);
         _refresh.Bounds = Box(320, 12, 28, 28);
-        _list.Bounds = Box(10, 212, 340, 146);
         _list.Dress(look);
-        _card.Bounds = Box(14, 368, 332, 52);
         _card.Dress(look);
         _head.Font = look.Strong;
         _head.Bounds = Box(14, 366, 332, 22);
@@ -103,18 +97,16 @@ sealed class RankPage : Panel
     }
     Func<float, float, float, float, Rectangle> _place = null!;
 
-    /// <summary>Hàng dưới cùng khác nhau tuỳ lúc: chưa tham gia, đã tham gia, đang đổi tên.</summary>
+    /// <summary>Hàng dưới cùng khác nhau tuỳ lúc: chưa đăng nhập, chưa tham gia. Tham gia rồi thì không cần nút nào, nhường chỗ cho danh sách; đổi tên thì ở cửa sổ chính.</summary>
     void Place()
     {
         bool joined = _keeper.Ranked;
-        _note.Bounds = joined ? _place(14, 428, 332, 36) : _place(14, 390, 332, 80);
-        _name.Bounds = _place(14, 476, _naming ? 156 : 206, 36);
-        _join.Bounds = _naming ? _place(178, 476, 80, 36) : _place(228, 476, 118, 36);
-        _cancel.Bounds = _place(266, 476, 80, 36);
-        _rename.Bounds = _place(72, 476, 104, 36);
-        bool old = !_keeper.SignedIn && _keeper.HasRow; // còn dòng từ hồi chưa bắt đăng nhập, phải rời được
-        _leave.Bounds = old ? _place(204, 476, 104, 36) : _place(184, 476, 104, 36);
-        _enter.Bounds = old ? _place(52, 476, 144, 36) : _place(100, 476, 160, 36);
+        _list.Bounds = _place(10, 212, 340, joined ? 192 : 146);
+        _card.Bounds = _place(14, 414, 332, 52);
+        _note.Bounds = joined ? _place(14, 476, 332, 36) : _place(14, 390, 332, 80);
+        _name.Bounds = _place(14, 476, 206, 36);
+        _join.Bounds = _place(228, 476, 118, 36);
+        _enter.Bounds = _place(100, 476, 160, 36);
     }
 
     /// <summary>Con lăn ở đâu trong cửa sổ cũng cuộn danh sách.</summary>
@@ -128,28 +120,13 @@ sealed class RankPage : Panel
     void Dress()
     {
         bool joined = _keeper.Ranked, outside = !_keeper.SignedIn;
-        if (!joined) _naming = false;
         _head.Text = outside ? "Đăng nhập để đưa rắn lên bảng" : _forArena ? "Đặt biệt danh để vào đấu trường" : "Đưa rắn của bạn lên bảng";
-        _join.Text = _naming ? "Lưu" : "Tham gia";
         _head.Visible = !joined;
         _card.Visible = joined;
-        _name.Visible = _join.Visible = !outside && !joined || _naming;
+        _name.Visible = _join.Visible = !outside && !joined;
         _enter.Visible = outside;
-        _cancel.Visible = _naming;
-        _rename.Visible = joined && !_naming;
-        _leave.Visible = joined && !_naming || outside && _keeper.HasRow;
-        foreach (var b in (Button[])[_join, _rename, _leave, _cancel, _enter, _refresh]) b.Enabled = !_busy;
+        foreach (var b in (Button[])[_join, _enter, _refresh]) b.Enabled = !_busy;
         Place();
-    }
-
-    void Naming(bool on)
-    {
-        _naming = on;
-        _name.Box.Text = _keeper.RankName;
-        Dress();
-        if (!on) return;
-        _name.Box.Focus();
-        _name.Box.SelectAll();
     }
 
     void Say(string text, bool bad = false)
@@ -161,12 +138,6 @@ sealed class RankPage : Panel
     public async Task Look() => await Do("Đang tải bảng…", _keeper.Ranked ? () => _keeper.SendScore(true) : Ranking.Top);
     async Task Join() => await Do("Đang gửi…", () => _keeper.JoinRanking(_name.Box.Text), true);
 
-    async Task Quit()
-    {
-        if (MessageBox.Show(FindForm(), "Tên và điểm của bạn sẽ bị xoá khỏi bảng xếp hạng. Con rắn vẫn giữ nguyên.", "Rời bảng xếp hạng", MessageBoxButtons.OKCancel, MessageBoxIcon.None, MessageBoxDefaultButton.Button2) != DialogResult.OK) return;
-        await Do("Đang rời bảng…", _keeper.LeaveRanking);
-    }
-
     async Task Do(string doing, Func<Task<Board>> ask, bool named = false)
     {
         if (_busy) return;
@@ -176,9 +147,7 @@ sealed class RankPage : Panel
         var board = await ask();
         if (IsDisposed) return; // đã quay về trong lúc chờ
         _busy = false;
-        bool renaming = _naming;
-        if (named && board.Error == null) _naming = false;
-        if (named && !renaming && board.Error == null && _forArena) _keeper.ShowArena(); // tới đây là để vào đấu trường
+        if (named && board.Error == null && _forArena) _keeper.ShowArena(); // tới đây là để vào đấu trường
         Dress();
         if (board.Error != null) { Say(board.Error, true); return; }
         var top = _top = board.Top ?? [];
@@ -186,7 +155,7 @@ sealed class RankPage : Panel
         _podium.Show(top, _keeper.Chosen);
         _list.Rows = top.Skip(3).ToList();
         if (!_keeper.SignedIn) Say(_keeper.HasRow ? "Từ bản này phải có tài khoản mới lên bảng và vào đấu trường được. Rắn, tên và điểm của bạn vẫn còn, đăng nhập là gửi tiếp." : "Phải có tài khoản mới lên bảng và vào đấu trường được. Email không hiện cho người chơi khác.");
-        else if (!_keeper.Ranked) Say("Đặt biệt danh rồi bấm Tham gia. Ai cũng xem được biệt danh, tuổi, cỡ, số bữa của rắn và nó được thua bao nhiêu ở đấu trường. Muốn rời lúc nào cũng được.");
+        else if (!_keeper.Ranked) Say("Đặt biệt danh rồi bấm Tham gia. Ai cũng xem được biệt danh, tuổi, cỡ, số bữa của rắn và nó được thua bao nhiêu ở đấu trường.");
         else if (board.Me is { } me)
         {
             _card.Row = me with { Me = true };
@@ -345,7 +314,47 @@ sealed class Podium : Control
         for (int n = 0; n < 12; n++) painter.Paint(canvas, model, box); // hướng đầu được làm mượt qua vài khung
         float left = float.MaxValue, right = float.MinValue;
         foreach (var p in model.Nodes) { left = Math.Min(left, p.X); right = Math.Max(right, p.X); }
-        return (canvas.Bitmap.Clone(new Rectangle(0, 0, box.Width, box.Height), canvas.Bitmap.PixelFormat), new PointF((left + right) / 2 - box.X, 2000 - box.Y));
+        var picture = canvas.Bitmap.Clone(new Rectangle(0, 0, box.Width, box.Height), canvas.Bitmap.PixelFormat);
+        var foot = new PointF((left + right) / 2 - box.X, 2000 - box.Y);
+        return who.Rank == 1 ? Crown(picture, foot, model.Radius) : (picture, foot);
+    }
+
+    /// <summary>Đội vương miện cho con hạng nhất. Ảnh được nối cao thêm để có chỗ; r là nửa bề dày thân.</summary>
+    static (Bitmap, PointF) Crown(Bitmap snake, PointF foot, float r)
+    {
+        // Đỉnh đầu là hàng trên cùng có hình, giữa đầu là giữa mấy hàng ngay dưới đó.
+        int top = 0, left = snake.Width, right = 0;
+        while (top < snake.Height - 1 && !Enumerable.Range(0, snake.Width).Any(x => snake.GetPixel(x, top).A > 128)) top++;
+        for (int y = top; y < Math.Min(snake.Height, top + r); y++)
+            for (int x = 0; x < snake.Width; x++)
+                if (snake.GetPixel(x, y).A > 128) (left, right) = (Math.Min(left, x), Math.Max(right, x));
+        float half = r * 1.25f, tall = r * 1.7f, middle = (left + right + 1) / 2f;
+        int more = Math.Max(0, (int)MathF.Ceiling(tall + r * 0.6f) - top);
+        var picture = new Bitmap(snake.Width, snake.Height + more, snake.PixelFormat);
+        using (snake)
+        using (var g = Graphics.FromImage(picture))
+        {
+            g.DrawImageUnscaled(snake, 0, more);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TranslateTransform(middle, top + more + r * 0.42f); // ấn xuống trán một chút cho khỏi lơ lửng
+            using var line = new Pen(Color.FromArgb(120, 74, 16), Math.Max(1, r * 0.16f)) { LineJoin = LineJoin.Round };
+            using var gold = new SolidBrush(Color.FromArgb(255, 200, 56));
+            using var shine = new SolidBrush(Color.FromArgb(255, 232, 140));
+            using var gem = new SolidBrush(Color.FromArgb(222, 62, 72));
+            PointF[] rim = [new(-half * 0.86f, 0), new(-half, -tall * 0.72f), new(-half * 0.46f, -tall * 0.36f), new(0, -tall * 0.9f), new(half * 0.46f, -tall * 0.36f), new(half, -tall * 0.72f), new(half * 0.86f, 0)];
+            g.FillPolygon(gold, rim);
+            g.FillRectangle(shine, -half * 0.84f, -tall * 0.2f, half * 1.68f, tall * 0.09f);
+            g.DrawPolygon(line, rim);
+            void Ball(Brush brush, float x, float y, float size)
+            {
+                g.FillEllipse(brush, x - size, y - size, 2 * size, 2 * size);
+                g.DrawEllipse(line, x - size, y - size, 2 * size, 2 * size);
+            }
+            Ball(shine, rim[1].X, rim[1].Y, r * 0.2f);
+            Ball(gem, rim[3].X, rim[3].Y, r * 0.25f);
+            Ball(shine, rim[5].X, rim[5].Y, r * 0.2f);
+        }
+        return (picture, new PointF(foot.X, foot.Y + more));
     }
 
     /// <summary>Trời và đồi, cũng là nền phía sau nút tải lại.</summary>
