@@ -9,6 +9,9 @@ sealed class AccountPage : Panel
     enum Step { Login, Register, Home, Password, Choose, Code, Forgot, Reset }
 
     readonly Keeper _keeper;
+    readonly string? _why;   // vì sao cần đăng nhập
+    readonly Action? _then;  // đăng nhập xong thì làm gì tiếp
+    readonly Action _home;
     readonly Scene _scene = new() { TabStop = false, Backed = true };
     readonly Pill _toLogin, _toRegister, _main, _second, _third, _cancel;
     readonly Field _user = new(), _code = new(), _pass = new(), _again = new();
@@ -23,9 +26,9 @@ sealed class AccountPage : Panel
     (string User, string Proof)? _joining;                 // đang chờ mã để lập tài khoản
     Func<float, float, float, float, Rectangle> _place = null!;
 
-    public AccountPage(Keeper keeper, Action home, float k)
+    public AccountPage(Keeper keeper, Action home, float k, string? why = null, Action? then = null)
     {
-        _keeper = keeper;
+        (_keeper, _home, _why, _then) = (keeper, home, why, then);
         BackColor = RankPage.Paper;
         ForeColor = RankPage.Ink;
         _back = new BackArrow(_scene.Sky) { AccessibleName = "Quay lại" };
@@ -154,7 +157,7 @@ sealed class AccountPage : Panel
     {
         var pet = _keeper.Chosen;
         _scene.Night = _keeper.Resting ? 1 : 0;
-        _scene.Show((float)Growth.Maturity(pet.State.Grown), pet.Paintjob, pet.State.Pattern, _keeper.Resting, _keeper.SignedIn ? Nick : "Chưa đăng nhập");
+        _scene.Show((float)Growth.Maturity(pet.State.Grown), pet.Paintjob, pet.State.Pattern, _keeper.Resting, _keeper.SignedIn ? Nick : _why ?? "Chưa đăng nhập");
 
         bool moving = _step == Step.Register && _keeper.SignedIn, outside = _step == Step.Login || _step == Step.Register && !moving, home = _step == Step.Home;
         _toLogin.Visible = _toRegister.Visible = outside;
@@ -330,6 +333,12 @@ sealed class AccountPage : Panel
         if (IsDisposed) return; // đã rời trang này trong lúc chờ
         _busy = false;
         bool pushedOut = wasIn && !_keeper.SignedIn;
+        if (error == null && !wasIn && _keeper.SignedIn && _then is { } then)
+        {
+            _home(); // trang này đóng ở đây
+            then();
+            return;
+        }
         if (error == null || pushedOut) await Go(pushedOut ? Step.Login : next ?? (_keeper.SignedIn ? Step.Home : _found != null ? Step.Choose : Step.Login));
         else Dress();
         if (error != null) Say(error, true);

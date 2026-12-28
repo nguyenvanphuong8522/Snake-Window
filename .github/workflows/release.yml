@@ -37,40 +37,12 @@ jobs:
           **Cài đặt:** tải `Snake-Setup.exe` bên dưới rồi chạy. Đang có bản cũ thì nó tự thay bằng bản mới và giữ nguyên dữ liệu nuôi.
 
           **Có gì mới**
-          - Rắn bò được cả cạnh trên màn hình, treo ngược người. Lâu lâu nó tuột tay rơi xuống.
-          - Thoát app lúc rắn còn no thì mở lại nó vẫn no, tiêu tiếp từ chỗ đang dở.
-          - Đấu trường: hai con đâm đầu vào nhau thì chỉ một con chết, là con đâm thẳng vào đầu con kia hơn. Giữ chuột lao nhanh hơn trước.
-          - Đấu trường: vị trí rắn khác hiện sát thực tế hơn, bớt trễ.
-          - Sửa lỗi thân rắn đôi khi bật về dáng nằm cũ khi mất chỗ bám.
-          - Rắn chết trong đấu trường để lại hạt dọc thân. Ăn hạt thì rắn lớn thêm, và con ngoài desktop lớn theo.
-          - Mỗi lần chết trong đấu trường, rắn bé đi một chút, cả ngoài desktop. Có mức chặn dưới nên không bị teo mãi.
-          - Cỡ rắn giờ ghi bằng mét thay cho phần trăm.
-          - Có bản mới thì phải cập nhật rồi mới chơi tiếp: bấm một nút, app tự tải, tự cài rồi mở lại. Mất mạng thì vẫn chơi bình thường.
-          - Đấu trường mượt hơn hẳn: sân giờ vẽ bằng card màn hình (Direct3D 11 có sẵn trong Windows), tốn ít CPU hơn.
-          - Rắn trong sân bám chuột nhanh hơn: quẹo gắt hơn, và khung nhìn đi liền theo đầu rắn chứ không đuổi theo sau.
-          - Nút ngủ thành công tắc ở góc trên bên trái, nút Đấu trường to ở giữa cửa sổ.
-          - Những chỉnh sửa nhỏ như thè lưỡi, âm thanh, tốc độ bò tự tới máy bạn, không cần cài lại. App chỉ đọc từ GitHub, không gửi gì về bạn.
-          - Đấu trường: đưa rắn đang nuôi vào sân chung với rắn của mọi người, đúng cỡ, đúng màu và vân. Trỏ chuột để lái, giữ chuột để lao nhanh.
-          - Đâm đầu vào rắn khác là chết, 30 giây sau hồi sinh; xếp hạng trong sân theo số lần hạ.
-          - Muốn vào sân thì đặt biệt danh ở bảng xếp hạng trước. Nút Đấu trường hiện số người đang chơi.
-          - Rắn biết lột da: cứ lớn thêm 5% thì da đục dần, nó duỗi ra sàn, cọ mõm rồi trườn ra với màu tươi hơn, để lại lớp da cũ. Bấm vào lớp da để cất.
-          - Nút "Da đã lột" trong cửa sổ chính: xem lại từng lớp da, lột ngày nào, lúc đó rắn lớn tới đâu.
-          - Nắm rắn lên có sức nặng: thân trễ theo tay, rắn càng to càng ì và ném càng gần.
-          - Rắn to bò và ăn mượt hơn hẳn, tốn ít CPU và RAM hơn.
-          - Cuốn icon nhanh hơn; cú nuốt cuối thong thả hơn: há rộng, đớp nốt rồi ngửa đầu nuốt ực. Lúc no bò chậm hơn.
-          - Sửa lỗi bấm icon mà không thấy cửa sổ: khi cửa sổ bị cất ra ngoài màn hình, hoặc bị một phần mềm "luôn trên cùng" che mất.
-          - Hiện số phiên bản trên tiêu đề cửa sổ.
-          - Sửa vệt da dính giữa cằm và thân khi rắn há miệng cúi xuống ăn; cổ vòng rộng hơn, vân da liền hơn chỗ cuốn icon.
-          - Rắn rơi nhanh hơn, nuốt nhanh hơn một chút, thè lưỡi lâu hơn, tiếng xì nhỏ lại, tiếng va đập rõ hơn.
-          - Thêm ô tích "Chỉ hiện ngoài desktop": rắn nằm dưới mọi cửa sổ, bấm Win + D là thấy. Người mới cài thì ô này tích sẵn, bỏ tích để rắn leo lên các cửa sổ.
-          - Đăng ký, đăng nhập nằm ngay trong cửa sổ chính, có nút quay lại.
-          - Dáng ngủ mới: khoanh một vòng, dựng cổ và bành mang như hổ mang.
-          - Cuốn icon không còn đi xuyên qua icon: đầu và thân vòng hẳn ra sau rồi mới ló ra.
-          - Có răng nanh độc dài, cong ở hàm trên; da họng liền mạch hơn khi há miệng.
-          - Tài khoản: sang máy khác đăng nhập là nuôi tiếp đúng con rắn. Không bắt buộc. Đăng ký bằng email, quên mật khẩu thì lấy lại được qua thư.
-          - Bảng xếp hạng ngay trong cửa sổ chính: rắn nào được nuôi lâu nhất. Chỉ khi bấm Tham gia thì biệt danh, tuổi, cỡ và số bữa mới được gửi đi.
-          - Rắn kêu xì khi thè lưỡi, kêu "bịch" nhẹ khi đập vào cửa sổ hay mép màn hình. Tắt được bằng nút loa.
-          - Ăn và bò mượt hơn, hàm dưới không còn bị ngắn lúc nuốt.
+          - Mở app thấy bản mới thì nó tự tải, tự cài rồi mở lại, không phải bấm gì.
+          - Phải đăng nhập mới lên bảng xếp hạng và vào đấu trường được. Đăng ký ngay trên máy đang nuôi thì rắn, tên và điểm vẫn giữ nguyên. Nuôi rắn ngoài desktop thì không cần tài khoản.
+          - Bảng xếp hạng xếp theo chiều dài thay cho giờ nuôi. Bấm vào một con để xem thêm: đã nuôi bao lâu, ăn mấy bữa, ở đấu trường ra sao.
+          - Đấu trường: rắn khác hiện gần đúng chỗ đang đứng thật, không còn trễ một nhịp.
+          - Đấu trường: va chạm đúng với những gì đang thấy, mũi rắn không còn lún sâu vào thân con khác rồi mới chết.
+          - Đấu trường: ngoặt nhanh không còn bị cảm giác trượt đi, khung nhìn giữ đầu rắn ở giữa.
 
           **Lưu ý**
           - Cần Windows 10 hoặc 11 (64-bit), không phải cài thêm gì khác.

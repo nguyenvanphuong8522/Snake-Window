@@ -37,19 +37,36 @@ sealed class Track
         }
     }
 
+    /// <summary>Bỏ phần vệt nằm quá chỗ end, chỉ xét chừng within đơn vị gần đầu.</summary>
+    public void Cut(Vector2 end, float within)
+    {
+        int best = _points.Count - 1;
+        for (int i = best; i > 0 && _points[^1].Far - _points[i].Far <= within; i--)
+            if (Vector2.DistanceSquared(_points[i].At, end) < Vector2.DistanceSquared(_points[best].At, end)) best = i;
+        best = Math.Max(best, 1); // chừa lại ít nhất một điểm
+        if (best < _points.Count) _points.RemoveRange(best, _points.Count - best);
+    }
+
+    /// <summary>Bỏ mấy điểm mới nhất.</summary>
+    public void Pop(int count) => _points.RemoveRange(_points.Count - count, count);
+
     public void CopyTo(Track other)
     {
         other._points.Clear();
         other._points.AddRange(_points);
     }
 
-    /// <summary>Rải các đốt đều nhau dọc theo vệt, tính từ head trở về. Vệt còn ngắn thì các đốt nằm sát lại: rắn như chui dần từ dưới đất lên.</summary>
-    public float Lay(Vector2 head, Span<Vector2> nodes, float spacing)
+    /// <summary>
+    /// Rải các đốt đều nhau dọc theo vệt, tính từ head trở về. Vệt còn ngắn thì các đốt nằm sát lại: rắn như chui dần từ dưới đất lên.
+    /// over là phần vệt đã đi quá head, không vẽ tới.
+    /// </summary>
+    public float Lay(Vector2 head, Span<Vector2> nodes, float spacing, float over = 0)
     {
         if (Empty) { nodes.Fill(head); return 0; }
-        float all = Vector2.Distance(head, Last) + _points[^1].Far - _points[0].Far, step = Math.Min(spacing, all / (nodes.Length - 1));
-        nodes[0] = head;
         int next = _points.Count - 1; // điểm kế tiếp trên đường đi về phía đuôi
+        while (next > 0 && _points[^1].Far - _points[next].Far < over) next--;
+        float all = Vector2.Distance(head, _points[next].At) + _points[next].Far - _points[0].Far, step = Math.Min(spacing, all / (nodes.Length - 1));
+        nodes[0] = head;
         var at = head;
         for (int i = 1; i < nodes.Length; i++)
         {
@@ -87,6 +104,10 @@ sealed class Fighter
     public readonly Queue<Shot> Ahead = new(); // những ảnh chụp chưa tới lúc diễn
     public Shot? Now;
     public double EndsAt = double.PositiveInfinity; // nhịp mà nó chết; diễn trễ nên phải đợi tới đúng nhịp
+    public Vector2 End;         // chỗ nằm lại khi chết
+    public Vector2 Was;         // khung hình trước đầu ở đâu
+    public float WasAngle;
+    public Vector2 Low, High;   // khung chữ nhật quanh thân đang vẽ
     public readonly Snake Body;
 
     public Fighter(float size) { Body = Snake.Seen((size - 1) / 4); Resize(size, true); }
@@ -112,19 +133,36 @@ sealed class Fighter
         Body.Ripen((size - 1) / 4);
     }
 
-    public readonly record struct Shot(double Tick, Vector2 At, float Angle, bool Dash, bool Shield);
+    /// <summary>Want là hướng nó đang muốn quẹo tới, Power là sức còn lại: đủ để tính trước đường đi.</summary>
+    public readonly record struct Shot(double Tick, Vector2 At, float Angle, bool Dash, bool Shield, float Want, float Power);
+
+    readonly List<(double Tick, Vector2 At)> _tip = []; // khúc đường đoán trước, từ ảnh chụp mới nhất tới đầu
+    Vector2 _miss;           // đang vẽ lệch chỗ đoán chừng này, vì lần đoán trước sai; nhỏ dần về không
+    float _missAngle;
+    bool _guessing;          // khung hình vừa rồi có phải đoán không
+    double _stopped = double.NaN; // đoán là sẽ đâm vào con khác ở nhịp này nên đứng lại đợi máy chủ
+    /// <summary>Lần cuối đoán là sẽ đâm mà không phải: từ đó cho đi qua tới khi hết chạm.</summary>
+    public bool Through;
+    public bool Stopped => !double.IsNaN(_stopped);
 
     public void Appear(Vector2 at, float angle)
     {
         Trail.Clear();
         Trail.Add(at);
         Ahead.Clear();
+        _tip.Clear();
+        (_miss, _missAngle, _guessing, _stopped, Through) = (default, 0, false, double.NaN, false);
         (Alive, Killed, Gone, Born, Now, EndsAt, Head, Angle) = (true, false, 0, 0, null, double.PositiveInfinity, at, angle);
     }
 
-    /// <summary>Diễn tới nhịp tick: những gì đã qua thì ghi vào vệt, chỗ đang ở thì nội suy giữa hai ảnh chụp.</summary>
-    public void Play(double tick, float speed, int rate)
+    /// <summary>
+    /// Diễn tới nhịp tick: những gì đã qua thì ghi vào vệt, chỗ đang ở thì nội suy giữa hai ảnh chụp; chưa có ảnh thì đoán.
+    /// Đoán sai thì kéo dần về chỗ đúng chứ không nhảy.
+    /// </summary>
+    public void Play(double tick, float dt, ArenaClient.Rules rules, float radius)
     {
+        bool news = Now != null && Ahead.TryPeek(out var first) && first.Tick <= tick;
+        var (oldAt, oldAngle) = news && _guessing ? Guess(tick, rules, radius) : default;
         while (Ahead.TryPeek(out var next) && next.Tick <= tick)
         {
             Ahead.Dequeue();
@@ -135,18 +173,90 @@ sealed class Fighter
         }
         if (Now is not { } now) return;
         (Shield, Dashing) = (now.Shield, now.Dash);
+        if (Stopped)
+        {
+            if (now.Tick <= _stopped + 1) { _tip.RemoveAll(p => p.Tick <= now.Tick); return; } // máy chủ chưa tới chỗ đó
+            (_stopped, Through) = (double.NaN, true);
+            var (at, angle) = Guess(tick, rules, radius);
+            (_miss, _missAngle, _guessing) = (Head - at, Turn(Angle - angle), true);
+            return;
+        }
+        Vector2 head;
+        float way;
         if (Ahead.TryPeek(out var to))
         {
             float t = (float)((tick - now.Tick) / (to.Tick - now.Tick));
-            Head = Between(now, to, t);
-            Angle = now.Angle + Turn(to.Angle - now.Angle) * t;
+            (head, way) = (Between(now, to, t), now.Angle + Turn(to.Angle - now.Angle) * t);
+            _tip.Clear();
         }
-        else // tin tới chậm: cho bò thẳng tiếp một chút rồi đợi
+        else (head, way) = Guess(tick, rules, radius);
+        if (news && _guessing) (_miss, _missAngle) = (_miss + oldAt - head, Turn(_missAngle + oldAngle - way));
+        _guessing = Ahead.Count == 0;
+        if (_miss.LengthSquared() > 160 * 160) (_miss, _missAngle) = (default, 0);
+        float keep = MathF.Exp(-dt * 10);
+        (_miss, _missAngle) = (_miss * keep, _missAngle * keep);
+        (Head, Angle) = (head + _miss, way + _missAngle);
+    }
+
+    /// <summary>Tính tiếp từ ảnh chụp mới nhất, y như move() trong arena.js, coi như người kia không đổi ý.</summary>
+    (Vector2 At, float Angle) Guess(double tick, ArenaClient.Rules rules, float radius)
+    {
+        var last = Now!.Value;
+        float h = 1f / rules.Rate, left = (float)Math.Clamp(tick - last.Tick, 0, 0.4 * rules.Rate), power = last.Power;
+        float most = rules.Speed / (rules.Turn[0] + rules.Turn[1] * WantSize) * h, edge = radius - Snake.PlainRadius * WantSize;
+        _tip.Clear();
+        for (; left > 0; left--)
         {
-            float ahead = (float)Math.Clamp((tick - now.Tick) / rate, 0, 0.25);
-            Angle = now.Angle;
-            Head = now.At + Way(now.Angle) * (speed * ahead);
+            float angle = last.Angle + Math.Clamp(Turn(last.Want - last.Angle), -most, most);
+            bool dash = last.Dash && power > 0;
+            power -= h / rules.DashFor;
+            var at = last.At + Way(angle) * (rules.Speed * (dash ? rules.Dash : 1) * h);
+            if (at.Length() is var out_ && out_ > edge)
+            {
+                at *= edge / out_;
+                float side = MathF.Atan2(at.Y, at.X), lean = Turn(angle - side);
+                if (Math.Abs(lean) < MathF.PI / 2) angle = side + (lean < 0 ? -MathF.PI / 2 : MathF.PI / 2);
+            }
+            var next = last with { Tick = last.Tick + 1, At = at, Angle = angle };
+            if (left < 1) return (Between(last, next, left), last.Angle + Turn(angle - last.Angle) * left);
+            last = next;
+            _tip.Add((last.Tick, last.At));
         }
+        return (last.At, last.Angle);
+    }
+
+    /// <summary>Đoán là đầu nó sắp chui vào thân con khác: đứng lại ở chỗ vừa vẽ, máy chủ nói chết hay không rồi hãy đi tiếp.</summary>
+    public void Stop(double tick, Vector2 at, float angle)
+    {
+        (_stopped, Head, Angle) = (tick, at, angle);
+        _tip.RemoveAll(p => Vector2.Dot(p.At - at, Way(angle)) > 0);
+    }
+
+    /// <summary>Tới nhịp chết rồi: nằm lại chỗ máy chủ nói.</summary>
+    public void Fall(ArenaClient.Rules rules)
+    {
+        (Alive, Gone) = (false, 0);
+        End = Now is { } last ? last.At + Way(last.Angle) * (rules.Speed / rules.Rate / 2) : Head;
+        _tip.Clear();
+        (_miss, _missAngle) = (default, 0);
+    }
+
+    /// <summary>Đặt cả thân theo vệt và khúc đường đoán trước.</summary>
+    public void Lay()
+    {
+        var lie = Body.Lie;
+        float spacing = Snake.PlainSpacing * Size;
+        foreach (var (_, at) in _tip) Trail.Add(at);
+        Grown = Trail.Lay(Head - _miss, lie, spacing) / Trail.Length;
+        Trail.Pop(_tip.Count);
+        for (int i = 0; i < lie.Length && i * spacing < 140 && _miss != default; i++) lie[i] += _miss * (1 - i * spacing / 140); // phần gần đầu lệch theo đầu
+        Frame();
+    }
+
+    public void Frame()
+    {
+        (Low, High) = (new(float.MaxValue), new(float.MinValue));
+        foreach (var p in Body.Lie) (Low, High) = (Vector2.Min(Low, p), Vector2.Max(High, p));
     }
 
     static Vector2 Between(Shot a, Shot b, float t)
@@ -245,7 +355,7 @@ sealed class ArenaClient(string key, int? color, Pattern pattern, Task first) : 
             hurry.CancelAfter(12_000);
             await Task.WhenAny(first, Task.Delay(5_000, hurry.Token)); // điểm mới nhất phải tới trước mình
             await socket.ConnectAsync(Cloud.Arena!, hurry.Token);
-            byte[] hello = JsonSerializer.SerializeToUtf8Bytes(new { t = "hello", v = 2, key, color, pattern = (int)pattern });
+            byte[] hello = JsonSerializer.SerializeToUtf8Bytes(new { t = "hello", v = 3, key, color, pattern = (int)pattern });
             await socket.SendAsync(hello, WebSocketMessageType.Text, true, hurry.Token);
             var buffer = new byte[16 * 1024];
             int got = 0;
@@ -391,6 +501,10 @@ sealed class ArenaClient(string key, int? color, Pattern pattern, Task first) : 
                 {
                     (Wait, KilledBy, Killer, _alive) = (_rules.Wait, by?.Name, by, false);
                     (f.Alive, f.Gone, Dashing) = (false, 0, false);
+                    // Chết ở đâu là do máy chủ: nằm lại đúng chỗ đó, chứ không phải chỗ mình đã đoán trước.
+                    var last = f.Ahead.Count > 0 ? f.Ahead.Last() : f.Now;
+                    _end = last is { } l ? l.At + Fighter.Way(l.Angle) * (_rules.Speed / _rules.Rate / 2) : f.Head;
+                    if (!_mine.Empty) _mine.Cut(_end, 300);
                     Died?.Invoke();
                 }
                 News?.Invoke(by == null ? $"{f.Name} đâm đầu nhau" : by.Id == _id ? $"Bạn hạ được {f.Name}" : f.Id == _id ? $"Bạn đâm vào {by.Name}" : $"{by.Name} hạ {f.Name}", by?.Id == _id || f.Id == _id);
@@ -419,7 +533,7 @@ sealed class ArenaClient(string key, int? color, Pattern pattern, Task first) : 
 
     void See(byte[] d, double at)
     {
-        if (d.Length < 7 || d.Length != 7 + d[6] * 10) return;
+        if (d.Length < 7 || d.Length != 7 + d[6] * 12) return;
         double tick = BinaryPrimitives.ReadUInt32LittleEndian(d), sample = at - tick / _rules.Rate;
         if (tick <= _shotTick) return;
         _shotTick = tick;
@@ -434,11 +548,11 @@ sealed class ArenaClient(string key, int? color, Pattern pattern, Task first) : 
 
         for (int i = 0; i < d[6]; i++)
         {
-            var s = d.AsSpan(7 + i * 10, 10);
+            var s = d.AsSpan(7 + i * 12, 12);
             if (!Fighters.TryGetValue(s[0], out var f) || f.Killed && f.Id == _id) continue;
             var where = new Vector2(BinaryPrimitives.ReadInt16LittleEndian(s[1..]), BinaryPrimitives.ReadInt16LittleEndian(s[3..])) / 4;
             float angle = BinaryPrimitives.ReadUInt16LittleEndian(s[5..]) / 65536f * MathF.Tau;
-            f.Ahead.Enqueue(new(tick, where, angle, (s[7] & 1) != 0, (s[7] & 2) != 0));
+            f.Ahead.Enqueue(new(tick, where, angle, (s[7] & 1) != 0, (s[7] & 2) != 0, BinaryPrimitives.ReadUInt16LittleEndian(s[10..]) / 65536f * MathF.Tau, s[8] / 255f));
             if (f.Id == _id) Agree(where, angle, s[8] / 255f, s[9], at);
         }
     }
@@ -459,6 +573,11 @@ sealed class ArenaClient(string key, int? color, Pattern pattern, Task first) : 
     double _sentAt;
     int _sentTurn;
     bool _sentDash;
+    float _tokens = 30;  // còn được gửi mấy tin; máy chủ ngắt ai gửi quá 14 tin mỗi giây
+    float _held;         // đầu đang vẽ chậm hơn chỗ đoán trước mấy giây, vì vừa chạm vào thân con khác
+    float _over;         // vệt đã đi quá chỗ đang vẽ đầu bao xa
+    bool _through;       // chạm mà máy chủ không nói là chết: cho đi qua, tới khi hết chạm
+    Vector2 _end;        // chỗ nằm lại khi chết
 
     void Begin(Vector2 at, float angle)
     {
@@ -480,6 +599,7 @@ sealed class ArenaClient(string key, int? color, Pattern pattern, Task first) : 
         if (Me is { } me) _mine.Length = me.Trail.Length;
         (_alive, _at, _angle, _fix, _fixAngle, _fixPower, Wait, KilledBy, Killer) = (true, at, angle, default, 0, 0, 0, null, null);
         _past.Clear();
+        (_held, _through) = (0, false);
         double now = Now;
         _past.Add(new(now - _lag, at, angle, Power));
         // Tin về tới đây thì đã cũ, mà hướng gửi đi cũng còn lâu mới tới: rắn trên màn hình phải đi trước máy chủ đúng bấy nhiêu.
@@ -492,7 +612,7 @@ sealed class ArenaClient(string key, int? color, Pattern pattern, Task first) : 
         if (seq != _heard && _sent[seq] > 0)
         {
             _trips[_trip++ % _trips.Length] = (float)Math.Clamp(now - _sent[seq], 0.01, 1);
-            _lag += (Math.Min(0.6f, _trips.Min() + 0.02f) - _lag) * (_trip < 4 ? 1 : 0.15f);
+            _lag += (Math.Clamp(_trips.Min() - 0.02f, 0, 0.6f) - _lag) * (_trip < 4 ? 1 : 0.15f); // máy chủ quẹo cả nhịp một lúc, nên sớm hơn mình chừng nửa nhịp
         }
         _heard = seq;
         if (!_alive) return;
@@ -571,14 +691,82 @@ sealed class ArenaClient(string key, int? color, Pattern pattern, Task first) : 
         return c.By is { } f ? (Vector2.Lerp(c.At, f.Head + Fighter.Way(f.Angle) * (Snake.PlainRadius * f.Size), t * t), up * (1 - t)) : (c.At, up);
     }
 
-    /// <summary>Chỉ gửi khi có gì mới, nhiều nhất mười lần mỗi giây; lâu không đổi thì vẫn báo là còn đây.</summary>
+    /// <summary>
+    /// Đầu con me đang vẽ có chạm thân con nào không, theo đúng cách máy chủ xét. Con kia mà đang vẽ trễ late giây so với me thì bỏ qua khúc đuôi:
+    /// lúc me thật sự tới nơi thì khúc đó đã rút đi rồi.
+    /// </summary>
+    bool Touches(Fighter me, Vector2 at, float angle, float late)
+    {
+        if (me.Shield) return false;
+        float r = Snake.PlainRadius * me.Size;
+        var nose = at + Fighter.Way(angle) * (r * 1.5f);
+        foreach (var f in Fighters.Values)
+        {
+            if (f == me || !f.Alive || f.Shield || f.Trail.Empty) continue;
+            float thick = Snake.PlainRadius * f.Size, whole = f.Trail.Length * Math.Min(1, f.Grown);
+            float room = r + thick;
+            if (whole < 1 || nose.X < f.Low.X - room || nose.Y < f.Low.Y - room || nose.X > f.High.X + room || nose.Y > f.High.Y + room) continue;
+            var lie = f.Body.Lie;
+            float gone = (late + 0.05f) * _rules.Speed * (f.Dashing ? _rules.Dash : 1), step = whole / (lie.Length - 1);
+            for (int i = 1; i < lie.Length && i * step < whole - gone; i++)
+            {
+                Vector2 a = lie[i - 1], along = lie[i] - a;
+                float k = Math.Clamp(Vector2.Dot(nose - a, along) / Math.Max(1e-4f, along.LengthSquared()), 0, 1);
+                float reach = r * 0.62f + thick * Snake.Slim((i - 1 + k) / (lie.Length - 1)) - 2; // sượt qua chút xíu thì chưa chắc
+                if (reach > 0 && Vector2.DistanceSquared(nose, a + along * k) < reach * reach) return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Đầu mình đi trước máy chủ một chút, nên lúc máy chủ báo chết thì đầu đã chui qua thân con kia. Vì vậy thấy chạm là vẽ đầu đứng lại ngay,
+    /// đợi máy chủ nói; không chết thì đuổi theo cho kịp.
+    /// </summary>
+    void Show(Fighter me, float dt, double now)
+    {
+        var (at, angle) = Before(now - _held);
+        bool hit = Touches(me, at, angle, (_delay + _lag) * (1 - Config.ArenaGuess));
+        if (!hit) _through = false;
+        else if (_held > _lag + 0.12f) _through = true;
+        _held = hit && !_through ? _held + dt : Math.Max(0, _held - dt);
+        double shown = now - _held;
+        (me.Head, me.Angle) = Before(shown);
+        _over = 0;
+        var to = _at;
+        for (int i = _past.Count - 1; _held > 0 && i >= 0; i--)
+        {
+            var from = _past[i].Time > shown ? _past[i].At : me.Head;
+            _over += Vector2.Distance(from, to);
+            to = from;
+            if (_past[i].Time <= shown) break;
+        }
+        _over = Math.Max(0, _over - Vector2.Distance(_mine.Last, _at));
+    }
+
+    /// <summary>Lúc ấy đầu mình ở đâu.</summary>
+    (Vector2 At, float Angle) Before(double time)
+    {
+        int k = _past.Count - 1;
+        while (k > 0 && _past[k - 1].Time >= time) k--;
+        if (k < 1 || time >= _past[^1].Time) return (_at, _angle);
+        Moment a = _past[k - 1], b = _past[k];
+        float t = (float)Math.Clamp((time - a.Time) / Math.Max(1e-6, b.Time - a.Time), 0, 1);
+        return (Vector2.Lerp(a.At, b.At, t), a.Angle + Fighter.Turn(b.Angle - a.Angle) * t);
+    }
+
+    /// <summary>
+    /// Chỉ gửi khi có gì mới, đổi hướng thì nhiều nhất 13 lần mỗi giây, lao hay thôi lao thì gửi ngay; lâu không đổi thì vẫn báo là còn đây.
+    /// Rắn trên màn hình cũng chỉ đi theo những gì đã gửi, để máy chủ và mình quẹo cùng một lúc.
+    /// </summary>
     void Send(float want, bool boost)
     {
         if (_socket is not { State: WebSocketState.Open } socket || !_sending.IsCompleted) return;
         double now = Now, since = now - _sentAt;
         int turn = (int)MathF.Round((want / MathF.Tau % 1 + 1) % 1 * 65536) & 65535, off = Math.Abs(turn - _sentTurn);
         bool turned = Math.Min(off, 65536 - off) > 220, dashed = boost != _sentDash; // chừng hơn một độ
-        if (since < 0.1 || !turned && !dashed && since < 2) return;
+        if (since < (dashed ? 0.03 : 0.075) || !turned && !dashed && since < 2 || _tokens < 1) return;
+        _tokens--;
         _seq++;
         (_sentAt, _sentTurn, _sentDash, _sent[_seq]) = (now, turn, boost, now);
         byte[] data = [(byte)turn, (byte)(turn >> 8), (byte)(boost ? 1 : 0), _seq];
@@ -606,32 +794,54 @@ sealed class ArenaClient(string key, int? color, Pattern pattern, Task first) : 
         if (State == Stage.Lost && _retry > 0 && (_retry -= dt) <= 0) Connect();
         if (State != Stage.Playing) return;
 
+        _tokens = Math.Min(30, _tokens + dt * 13);
         Send(want, boost && _alive);
         Radius += Math.Clamp(_wantRadius - Radius, -150 * dt, 150 * dt);
         Wait = Math.Max(0, Wait - dt);
         float gap = _rules.Every / (float)_rules.Rate; // phải luôn có sẵn ảnh chụp kế tiếp thì mới nội suy được
         _delay += (Math.Clamp(gap + 0.01f + _jitter, gap + 0.03f, 0.4f) - _delay) * Math.Min(1, dt * 1.5f);
-        if (!double.IsNaN(_base)) _played = Math.Max(_played, (now - _base - _delay) * _rules.Rate);
+        // Diễn lại những gì đã nhận thì phải chậm một chút để lúc nào cũng có sẵn ảnh kế tiếp; đoán trước thì vẽ được đúng lúc với rắn của mình.
+        if (!double.IsNaN(_base)) _played = Math.Max(_played, (now - _base - _delay * (1 - Config.ArenaGuess) + _lag * Config.ArenaGuess) * _rules.Rate);
 
         foreach (var f in Fighters.Values)
         {
             f.Born += dt;
             f.Swell(dt);
-            if (!f.Alive) { f.Gone += dt; if (f.Id != _id) continue; }
-            f.Play(_played, _rules.Speed, _rules.Rate);
+            if (!f.Alive)
+            {
+                f.Gone += dt;
+                if (f.Id == _id || !f.Killed || f.Trail.Empty) continue;
+                f.Head += (f.End - f.Head) * (1 - MathF.Exp(-dt * 18));
+                f.Lay();
+                continue;
+            }
+            (f.Was, f.WasAngle) = (f.Head, f.Angle);
+            f.Play(_played, dt, _rules, Radius);
             if (f.Id == _id) continue;
-            if (_played >= f.EndsAt) (f.Alive, f.Gone) = (false, 0);
-            f.Grown = f.Trail.Lay(f.Head, f.Body.Lie, Snake.PlainSpacing * f.Size) / f.Trail.Length;
+            if (_played >= f.EndsAt) f.Fall(_rules);
+            f.Lay();
         }
         if (Me is not { } me) { Graze(dt); return; }
         if (_alive)
         {
-            Creep(Math.Min(dt, 0.1f), now - dt, want, boost);
+            Creep(Math.Min(dt, 0.1f), now - dt, _sentTurn / 65536f * MathF.Tau, _sentDash);
             Mend(dt);
-            (me.Head, me.Angle) = (_at, _angle);
+            Show(me, dt, now);
         }
+        else if (me.Killed) me.Head += (_end - me.Head) * (1 - MathF.Exp(-dt * 18));
         _mine.Length = me.Trail.Length;
-        if (!_mine.Empty) me.Grown = _mine.Lay(_alive ? _at : me.Head, me.Body.Lie, Snake.PlainSpacing * me.Size) / _mine.Length;
+        if (!_mine.Empty)
+        {
+            me.Grown = _mine.Lay(me.Head, me.Body.Lie, Snake.PlainSpacing * me.Size, _alive ? _over : 0) / _mine.Length;
+            me.Frame();
+        }
+        foreach (var f in Fighters.Values)
+        {
+            if (f == me || !f.Alive || f.Stopped || f.Born < 0.1f || f.Trail.Empty) continue;
+            bool hit = Touches(f, f.Head, f.Angle, 0);
+            if (!hit) f.Through = false;
+            else if (!f.Through) { f.Stop(_played, f.Was, f.WasAngle); f.Lay(); }
+        }
         Graze(dt);
     }
 }

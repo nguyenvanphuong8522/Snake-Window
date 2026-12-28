@@ -12,6 +12,7 @@ sealed partial class Keeper
     {
         if (Locked) { ShowPanel(); return; }
         if (_arena != null) { BringUp(_arena); return; }
+        if (!SignedIn) { ShowAccount("Đăng nhập để vào đấu trường", ShowArena); return; }
         if (!Ranked) { ShowRanking(true); return; } // máy chủ lấy biệt danh và cỡ rắn từ bảng xếp hạng
         _arena = new ArenaWindow(EnterArena, _icon);
         _arena.FormClosed += (_, _) =>
@@ -48,7 +49,7 @@ sealed partial class Keeper
     async Task<Board> Heed(Task<Board> sent)
     {
         string? key = _nest.RankKey;
-        var board = await sent;
+        var board = await Heard(sent);
         if (_arena == null && key == _nest.RankKey) Raise(board.Me?.Arena);
         return board;
     }

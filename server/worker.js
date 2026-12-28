@@ -1,7 +1,7 @@
 // Máy chủ xếp hạng và tài khoản của Nuôi rắn, chạy trên Cloudflare Workers với cơ sở dữ liệu D1. Xem README.md.
 //
-//   GET  /top                                        bảng xếp hạng
-//   POST /score {key, name, hours, meals, size}      gửi điểm; thêm "view": true để nhận luôn bảng và hạng của mình
+//   GET  /top                                        bảng xếp hạng, con dài nhất đứng đầu
+//   POST /score {user, token, key, name, hours, meals, size}  gửi điểm, phải đang đăng nhập; thêm "view": true để nhận luôn bảng và hạng của mình
 //   POST /leave {key}                                rời bảng, xoá hết dữ liệu của mình
 //
 //   GET  /arena                                      vào đấu trường, qua WebSocket; xem arena.js
@@ -34,6 +34,7 @@ const CODE_LIVES = 900, CODE_TRIES = 5;  // mã gửi qua thư sống chừng n�
 const MAIL_GAP = 60, MAILS_EACH = 5, MAILS_NET = 10, MAILS_ALL = 95; // giãn cách giữa hai thư, số thư một ngày cho mỗi email, mỗi địa chỉ mạng, và cả máy chủ (gói miễn phí của Resend là 100)
 const BACK = 30;             // xem score()
 const REST = 60;             // hai lần ghi của một người cách nhau ít nhất chừng này giây
+const GRACE = 7 * 86400;     // dòng gửi từ hồi chưa bắt đăng nhập thì còn hiện chừng này giây sau lần gửi cuối; chủ nó đăng nhập là hiện lại
 const ARENA_CALLS = 90_000, ARENA_SECONDS = 96_000; // đấu trường tự nghỉ khi trong ngày đã dùng chừng này; gói miễn phí cho 100 000 lượt và 104 000 giây
 
 export default {
@@ -85,9 +86,9 @@ async function arenaCount(env) {
   return counted.playing;
 }
 
-/** Tìm người đã tham gia bảng xếp hạng; cỡ rắn lấy từ đây chứ không tin máy người chơi. */
+/** Tìm người đã tham gia bảng xếp hạng bằng tài khoản; cỡ rắn lấy từ đây chứ không tin máy người chơi. */
 export async function findPlayer(db, key) {
-  const id = await hash(key), row = await db.prepare('SELECT name, size, arena, fed, day FROM players WHERE id = ?').bind(id).first();
+  const id = await hash(key), row = await db.prepare('SELECT name, size, arena, fed, day FROM players WHERE id = ? AND owner IS NOT NULL').bind(id).first();
   return row && { id, ...row };
 }
 
@@ -186,31 +187,39 @@ export class Arena {
 
 /** Lớn được bao nhiêu, 0..1, tính cả phần đấu trường cho hay lấy; trong bảng, size chỉ là phần tự nuôi. */
 const whole = ({ size, arena }) => arena ? maturity(raised(size) + arena) : size;
+/** Còn thiếu mấy phần nữa mới lớn hết cỡ, tức 1 trừ whole ở trên, tính ngay trong câu lệnh: càng nhỏ thì rắn càng dài. Phải viết y như chỉ mục players_by_length trong schema.sql. */
+const SHORT = `min(1, (1 - size) * exp(-arena / ${GROW_HOURS.toFixed(1)}))`;
+/** Dòng nào được hiện trên bảng. */
+const LISTED = '(owner IS NOT NULL OR seen > ?)';
 
 async function score(db, id, body) {
   const name = cleanName(body.name);
   if (!name) return reply({ error: 'name' }, 400);
   if (![body.hours, body.meals, body.size].every(n => Number.isFinite(n) && n >= 0)) return reply({ error: 'bad_request' }, 400);
 
-  const now = Math.floor(Date.now() / 1000);
-  let me = await db.prepare('SELECT name, hours, meals, size, joined, seen, arena FROM players WHERE id = ?').bind(id).first();
-  if (!me || me.name !== name || now - me.seen >= REST) {
+  if (typeof body.user !== 'string' || !NAME.test(body.user) && !isEmail(body.user) || !SECRET.test(body.token)) return reply({ error: 'account' }, 401);
+  if (!await db.prepare('SELECT 1 AS yes FROM accounts WHERE user = ? AND token = ?').bind(body.user, await hash(body.token)).first()) return out();
+
+  const now = Math.floor(Date.now() / 1000), owner = await hash(body.user);
+  let me = await db.prepare('SELECT name, hours, meals, size, joined, seen, arena, owner FROM players WHERE id = ?').bind(id).first();
+  if (!me || me.name !== name || me.owner !== owner || now - me.seen >= REST) {
+    if (me?.owner !== owner) await db.prepare('DELETE FROM players WHERE owner = ? AND id <> ?').bind(owner, id).run(); // mỗi tài khoản chỉ một con trên bảng
     const joined = me?.joined ?? now;
     const hours = Math.min(body.hours, START_HOURS + (now - joined) / 3600);
     const meals = Math.min(Math.floor(body.meals), Math.floor(hours * MEALS_PER_HOUR));
     const size = Math.min(body.size, 1 - Math.exp(-(hours + meals * BEST_MEAL) / GROW_HOURS));
     // Rời bảng rồi vào lại thì mang theo phần đấu trường đã lấy, không thì rời bảng là hết gầy. Phần được cho thì chỉ nhận tới một mức.
     const arena = me?.arena ?? Math.max(-1000, Math.min(BACK, Number.isFinite(body.arena) ? body.arena : 0));
-    me = { name, hours, meals, size, joined, seen: now, arena };
-    await db.prepare(`INSERT INTO players (id, name, hours, meals, size, joined, seen, arena) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT (id) DO UPDATE SET name = excluded.name, hours = excluded.hours, meals = excluded.meals, size = excluded.size, seen = excluded.seen`)
-      .bind(id, name, hours, meals, size, joined, now, arena).run();
+    me = { name, hours, meals, size, joined, seen: now, arena, owner };
+    await db.prepare(`INSERT INTO players (id, name, hours, meals, size, joined, seen, arena, owner) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT (id) DO UPDATE SET name = excluded.name, hours = excluded.hours, meals = excluded.meals, size = excluded.size, seen = excluded.seen, owner = excluded.owner`)
+      .bind(id, name, hours, meals, size, joined, now, arena, owner).run();
   }
   const mine = { name: me.name, hours: me.hours, meals: me.meals, size: whole(me), arena: me.arena };
   if (body.view !== true) return reply({ me: mine });
 
   // Chỉ đếm hạng khi có người xem, và đếm có giới hạn, để không tốn lượt đọc của gói miễn phí.
-  const above = await db.prepare('SELECT COUNT(*) AS n FROM (SELECT 1 FROM players WHERE hours > ? LIMIT ?)').bind(me.hours, DEEPEST).first();
+  const above = await db.prepare(`SELECT COUNT(*) AS n FROM (SELECT 1 FROM players WHERE ${SHORT} < (SELECT ${SHORT} FROM players WHERE id = ?) AND ${LISTED} LIMIT ?)`).bind(id, now - GRACE, DEEPEST).first();
   return reply({ me: { ...mine, rank: above.n < DEEPEST ? above.n + 1 : null }, top: await top(db, id) });
 }
 
@@ -362,11 +371,11 @@ function cleanSave(raw) {
 const secret = () => [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.toString(16).padStart(2, '0')).join('');
 
 async function top(db, id = '') {
-  const { results } = await db.prepare('SELECT id, name, hours, meals, size, arena FROM players ORDER BY hours DESC LIMIT ?').bind(SHOWN).all();
+  const { results } = await db.prepare(`SELECT id, name, hours, meals, size, arena, ${SHORT} AS short FROM players WHERE ${LISTED} ORDER BY ${SHORT} LIMIT ?`).bind(Math.floor(Date.now() / 1000) - GRACE, SHOWN).all();
   let rank = 0;
-  return results.map(({ id: who, arena, ...p }, i) => {
-    p.size = whole({ size: p.size, arena });
-    if (i === 0 || p.hours < results[i - 1].hours) rank = i + 1; // bằng giờ thì đồng hạng
+  return results.map(({ id: who, short, ...p }, i) => {
+    p.size = whole(p);
+    if (i === 0 || short > results[i - 1].short) rank = i + 1; // dài bằng nhau thì đồng hạng
     return { rank, ...p, ...(who === id && { me: true }) };
   });
 }

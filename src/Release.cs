@@ -72,6 +72,22 @@ static class Release
         catch (Exception e) when (e is HttpRequestException or OperationCanceledException or IOException or UnauthorizedAccessException) { return (null, Trouble.Network); }
     });
 
+    // Đã tự cài bản nào rồi. Cài mà không lên được bản đó thì lần sau không tự làm nữa, kẻo mở app lần nào cũng tải rồi đóng, không chơi được.
+    static string Mark => Path.Combine(Folder, "da-cai.txt");
+
+    public static bool Tried(Version latest)
+    {
+        try { return File.Exists(Mark) && File.ReadAllText(Mark) == latest.ToString(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return true; }
+    }
+
+    /// <summary>Nhớ là sắp cài bản này.</summary>
+    public static void Remember(Version latest)
+    {
+        try { File.WriteAllText(Mark, latest.ToString()); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
     /// <summary>Chạy bộ cài mà không hiện cửa sổ: nó đóng con rắn, thay file rồi mở lại. Trả về nghĩa là chưa cài được.</summary>
     public static async Task Install(string file)
     {
@@ -86,8 +102,9 @@ static class Release
     /// <summary>Đang là bản mới nhất thì bộ cài tải lần trước không còn việc gì.</summary>
     static void Tidy()
     {
-        try { File.Delete(Path.Combine(Folder, "Snake-Setup.exe")); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        foreach (string file in (string[])[Path.Combine(Folder, "Snake-Setup.exe"), Mark])
+            try { File.Delete(file); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
     /// <summary>Mở trình duyệt để tải bộ cài mới nhất. Không mở được thì trả về false.</summary>

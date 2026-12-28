@@ -98,12 +98,14 @@ sealed class MainWindow : Form
         AskForNews();
     }
 
-    /// <summary>Có bản mới thì phải cập nhật rồi mới chơi tiếp. Chỉ hỏi lúc mở chương trình; không hỏi được, chẳng hạn mất mạng, thì cứ chơi.</summary>
+    /// <summary>Có bản mới thì tự cập nhật rồi mới chơi tiếp. Chỉ hỏi lúc mở chương trình; không hỏi được, chẳng hạn mất mạng, thì cứ chơi.</summary>
     async void AskForNews()
     {
         if (await Release.Newer is not { } latest || IsDisposed) return;
-        Open(new UpdatePage(_keeper, latest, _k), "Cập nhật"); // trước khi khoá, vì khoá rồi thì không đóng được trang đang mở
+        var page = new UpdatePage(_keeper, latest, _k);
+        Open(page, "Cập nhật"); // trước khi khoá, vì khoá rồi thì không đóng được trang đang mở
         _keeper.Lock();
+        page.Begin();
     }
 
     Label AddLabel(string text, Color color)
@@ -330,10 +332,10 @@ sealed class MainWindow : Form
         _ = board.Look();
     }
 
-    public void ShowAccount()
+    public void ShowAccount(string? why = null, Action? then = null)
     {
-        if (_page is AccountPage || _keeper.Locked) return;
-        var account = new AccountPage(_keeper, GoHome, _k);
+        if (_page is AccountPage && then == null || _keeper.Locked) return;
+        var account = new AccountPage(_keeper, GoHome, _k, why, then);
         Open(account, "Tài khoản");
         account.Open();
     }

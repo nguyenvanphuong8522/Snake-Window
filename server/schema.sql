@@ -9,9 +9,12 @@ CREATE TABLE IF NOT EXISTS players (
   seen   INTEGER NOT NULL,
   arena  REAL NOT NULL DEFAULT 0,    -- đấu trường đã cho thêm (hay lấy bớt, số âm) mấy giờ nuôi
   fed    REAL NOT NULL DEFAULT 0,    -- hôm nay đã ăn mấy giờ hạt, và hôm nay là ngày nào
-  day    INTEGER NOT NULL DEFAULT 0
+  day    INTEGER NOT NULL DEFAULT 0,
+  owner  TEXT               -- mã băm của tên tài khoản; null là gửi từ hồi chưa bắt đăng nhập
 ) WITHOUT ROWID;
-CREATE INDEX IF NOT EXISTS players_by_hours ON players (hours DESC);
+-- Xếp theo chiều dài; biểu thức này phải y như SHORT trong worker.js.
+CREATE INDEX IF NOT EXISTS players_by_length ON players (min(1, (1 - size) * exp(-arena / 100.0)));
+CREATE INDEX IF NOT EXISTS players_by_owner ON players (owner);
 
 -- Tài khoản: mỗi người một dòng. Mật khẩu và thẻ đăng nhập chỉ được giữ dưới dạng mã băm, không đọc ngược lại được.
 CREATE TABLE IF NOT EXISTS accounts (

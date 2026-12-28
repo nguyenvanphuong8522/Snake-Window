@@ -1,6 +1,6 @@
 namespace SnakePet;
 
-/// <summary>Trang chắn cả cửa sổ chính khi có bản mới: cập nhật xong mới chơi tiếp, không có nút quay lại.</summary>
+/// <summary>Trang chắn cả cửa sổ chính khi có bản mới: tự tải, tự cài rồi mở lại, không có nút quay lại. Nút bấm chỉ để dành cho lúc trục trặc.</summary>
 sealed class UpdatePage : Panel
 {
     readonly Keeper _keeper;
@@ -12,6 +12,8 @@ sealed class UpdatePage : Panel
     Rectangle _bar;
     float _done = -1; // tải được mấy phần; âm là chưa tải
     bool _busy;
+    internal static int RetryEvery = 30_000;
+    readonly System.Windows.Forms.Timer _again = new() { Interval = RetryEvery }; // rớt mạng thì lát nữa tự thử lại
 
     public UpdatePage(Keeper keeper, Version latest, float k)
     {
@@ -21,17 +23,29 @@ sealed class UpdatePage : Panel
         ForeColor = RankPage.Ink;
         _head = new Label { Text = $"Có bản mới {latest}", ForeColor = RankPage.Ink, TextAlign = ContentAlignment.MiddleCenter };
         _text = new Label { ForeColor = RankPage.Faint, TextAlign = ContentAlignment.TopCenter };
-        Say("Bạn cập nhật xong thì chơi tiếp nhé.\nRắn của bạn vẫn giữ nguyên.");
+        _again.Tick += async (_, _) => await Go();
         _go = new Pill { Text = "Cập nhật ngay", Fill = RankPage.Leaf, ForeColor = Color.White };
         _go.Click += async (_, _) => await Go();
         _web = new Pill { Text = "Tải bằng trình duyệt", Fill = RankPage.Track, ForeColor = RankPage.Ink, Visible = false };
-        _web.Click += (_, _) => Say(Release.Browse() ? "Tải xong thì chạy Snake-Setup.exe để cập nhật." : "Không mở được trình duyệt.", false);
+        _web.Click += (_, _) =>
+        {
+            _again.Stop();
+            Say(Release.Browse() ? "Tải xong thì chạy Snake-Setup.exe để cập nhật." : "Không mở được trình duyệt.");
+        };
         _quit = new Pill { Text = "Thoát", Fill = RankPage.Track, ForeColor = RankPage.Ink };
         _quit.Click += (_, _) => BeginInvoke(_keeper.Quit);
         Controls.AddRange([_scene, _head, _text, _go, _web, _quit]);
         Arrange(k);
         var pet = keeper.Chosen;
         _scene.Show((float)Growth.Maturity(pet.State.Grown), pet.Paintjob, pet.State.Pattern, keeper.Resting, "Đợi bản mới");
+    }
+
+    /// <summary>Tự bắt đầu cập nhật; lần trước đã tự cài mà không được thì để người chơi bấm.</summary>
+    public void Begin()
+    {
+        if (!Release.Tried(_latest)) { _ = Go(); return; }
+        _web.Visible = true;
+        Say("Lần trước chưa cài được bản mới.\nBạn thử lại, hoặc tải về rồi tự chạy.", true);
     }
 
     public void Arrange(float k)
@@ -66,8 +80,10 @@ sealed class UpdatePage : Panel
     {
         if (_busy) return;
         _busy = true;
+        _again.Stop();
+        _go.Text = "Đang tải…";
         _go.Enabled = _web.Visible = false;
-        Say("Đang tải bản mới…");
+        Say("Đang tải bản mới, xong thì tự cài.\nRắn của bạn vẫn giữ nguyên.");
         var progress = new Progress<float>(part =>
         {
             if (!_busy) return;
@@ -79,6 +95,7 @@ sealed class UpdatePage : Panel
         if (IsDisposed) return;
         if (file != null)
         {
+            Release.Remember(_latest);
             Say("Đang cài. Rắn sẽ tự đóng rồi mở lại.");
             _go.Text = "Đang cài…";
             await Release.Install(file); // cài được thì chương trình này đã bị đóng, không tới dòng dưới
@@ -90,7 +107,8 @@ sealed class UpdatePage : Panel
         if (error == Release.Trouble.Missing) { _keeper.Unlock(); return; } // lỗi của bản mới, không bắt người chơi chịu
         _go.Text = "Thử lại";
         _go.Enabled = _web.Visible = true;
-        Say(error == Release.Trouble.Install ? "Chưa cài được bản mới.\nBạn thử lại, hoặc tải về rồi tự chạy." : "Chưa tải được bản mới.\nBạn xem lại mạng rồi thử lại nhé.", true);
+        Say(error == Release.Trouble.Install ? "Chưa cài được bản mới.\nBạn thử lại, hoặc tải về rồi tự chạy." : "Chưa tải được bản mới, bạn xem lại mạng nhé.\nLát nữa app tự thử lại.", true);
+        if (error == Release.Trouble.Network) _again.Start();
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -104,7 +122,11 @@ sealed class UpdatePage : Panel
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) foreach (var font in _fonts) font.Dispose();
+        if (disposing)
+        {
+            _again.Dispose();
+            foreach (var font in _fonts) font.Dispose();
+        }
         base.Dispose(disposing);
     }
 }

@@ -49,7 +49,13 @@ namespace SnakeSetup
                     else { setup.Install(); if (start) setup.Start(); }
                     return 0;
                 }
-                catch (Exception e) { Console.Error.WriteLine(e.Message); return 1; }
+                catch (Exception e)
+                {
+                    Console.Error.WriteLine(e.Message);
+                    // App tự gọi bộ cài và đã bị đóng: không cài được thì mở lại bản đang có, đừng để con vật biến mất.
+                    if (start && !uninstall) try { setup.Start(); } catch (Exception) { }
+                    return 1;
+                }
             }
 
             Application.EnableVisualStyles();

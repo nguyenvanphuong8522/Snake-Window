@@ -130,7 +130,7 @@ function room(random, grown = 0) {
     c.steer = (turn, dash = 0) => line.message(new Uint8Array([turn & 255, turn >> 8, dash, 9]));
     c.raw = d => line.message(d);
     c.drop = () => line.closed();
-    if (n !== undefined) await line.message(JSON.stringify({ t: 'hello', v: 2, key: key(n), color: 0x112233, pattern: 2, ...more }));
+    if (n !== undefined) await line.message(JSON.stringify({ t: 'hello', v: 3, key: key(n), color: 0x112233, pattern: 2, ...more }));
     return c;
   };
   const pass = (seconds, each) => { for (let i = 0; i < seconds * 20; i++) { now += 50; each?.(i); r.run(); } };
@@ -148,11 +148,12 @@ test('vào sân thì được thả ra và nhận ảnh chụp đều đặn', a
   const shots = a.all('shot');
   assert.ok(Math.abs(shots.length - 2 * RULES.rate / RULES.every) <= 1, `${shots.length}`);
   const d = shots.at(-1).d, v = new DataView(d.buffer);
-  assert.equal(d.length, 7 + 20);
+  assert.equal(d.length, 7 + 24);
   assert.equal(d[16], 9);
   assert.equal(d[6], 2);
   const s = r.field.snakes.get(d[7]);
   assert.ok(Math.abs(v.getInt16(8, true) / 4 - s.x) < 1);
+  assert.ok(Math.abs(v.getUint16(17, true) / 65536 * Math.PI * 2 - (s.want + Math.PI * 4) % (Math.PI * 2)) < 0.01);
   assert.equal(r.playing, 2);
 });
 
@@ -160,7 +161,7 @@ test('khoá sai, chưa tham gia bảng, bản khác, tin bậy đều bị mời
   const { r, join } = room();
   assert.equal((await join(100)).last('bye').why, 'join');
   assert.equal((await join(1, { key: 'x' })).last('bye').why, 'broken');
-  assert.equal((await join(1, { v: 1 })).last('bye').why, 'version');
+  assert.equal((await join(1, { v: 2 })).last('bye').why, 'version');
   const c = await join(); await c.raw('{'); assert.equal(c.last('bye').why, 'broken');
   const d = await join(); d.steer(1); assert.equal(d.last('bye').why, 'broken');
   const e = await join(1); e.raw(new Uint8Array(3)); assert.equal(e.last('bye').why, 'broken');
@@ -234,11 +235,13 @@ test('im lặng hay bỏ đó không chơi thì được mời ra, sân vắng t
 test('nối thật qua WebSocket trên máy, có đếm người chơi', async t => {
   const env = { DB: openDb(':memory:') }, server = await serve(env, 0), port = server.address().port;
   t.after(() => server.close());
-  await fetch(`http://127.0.0.1:${port}/score`, { method: 'POST', body: JSON.stringify({ key: key(7), name: 'Bảy', hours: 10, meals: 0, size: 0.09 }) });
+  const post = async (path, body) => (await fetch(`http://127.0.0.1:${port}${path}`, { method: 'POST', body: JSON.stringify(body) })).json();
+  const { token } = await post('/account/new', { user: 'bay', proof: key(1), save: { hours: 1, meals: 0, bonus: 0, pattern: 'Diamond' } });
+  await post('/score', { user: 'bay', token, key: key(7), name: 'Bảy', hours: 10, meals: 0, size: 0.09 });
   const enter = k => new Promise(done => {
     const ws = new WebSocket(`ws://127.0.0.1:${port}/arena`), got = [];
     ws.binaryType = 'arraybuffer';
-    ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', v: 2, key: key(k), color: null, pattern: 1 }));
+    ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', v: 3, key: key(k), color: null, pattern: 1 }));
     ws.onmessage = e => { got.push(typeof e.data === 'string' ? JSON.parse(e.data) : e.data); if (got.length === 8) done({ ws, got }); };
     ws.onclose = () => done({ ws, got });
   });
@@ -295,7 +298,7 @@ test('ăn hạt thì lớn, càng ăn trong ngày càng ít thấm, hôm sau l�
   for (let i = 0; i < 6; i++) { const was = a.arena; f.feed(a, 5); gains.push(a.arena - was); }
   for (let i = 1; i < 6; i++) assert.ok(gains[i] < gains[i - 1]);
   assert.ok(a.size > size && Math.abs(a.arena - RULES.slow[0] * Math.log(1 + 30 / RULES.slow[0])) < 1e-9);
-  const { r, join, pass, wiggle, skip } = room(steady()), one = await join(1, { v: 2 }), s = r.people.get('n1').snake;
+  const { r, join, pass, wiggle, skip } = room(steady()), one = await join(1, { v: 3 }), s = r.people.get('n1').snake;
   pass(0.1); r.field.feed(s, 8); pass(1, wiggle(one)); assert.equal(s.fed, 8);
   one.drop(); skip(24); r.run(); assert.equal(s.fed, 0);
 });
@@ -319,7 +322,7 @@ test('hai người rủ nhau chết qua chết lại thì cả hai cộng lại 
 test('vào sân thì thấy hạt, nhận cỡ mới của mọi người, và số được ghi lại khi ra', async () => {
   const { r, join, pass, wiggle } = room(steady(), 0.4), saved = [];
   r.save = (who, what) => saved.push([who, what.arena]);
-  const a = await join(1, { v: 2 }), old = await join(2), [s, o] = ['n1', 'n2'].map(n => r.people.get(n).snake);
+  const a = await join(1, { v: 3 }), old = await join(2), [s, o] = ['n1', 'n2'].map(n => r.people.get(n).snake);
   assert.deepEqual(a.last('food').bits, []);
   assert.equal(a.last('me').arena, 0);
   const lost = r.field.hours(o) * RULES.lose;
@@ -330,7 +333,7 @@ test('vào sân thì thấy hạt, nhận cỡ mới của mọi người, và s
   assert.equal(saved.length, 0);
   a.drop();
   assert.deepEqual(saved, [['n1', s.arena]]);
-  const c = await join(3, { v: 2 }); assert.ok(c.last('food').bits.length % 6 === 0 && c.all('food').length === 1);
+  const c = await join(3, { v: 3 }); assert.ok(c.last('food').bits.length % 6 === 0 && c.all('food').length === 1);
 });
 
 // ------------------------------------------------------------------ số từ bảng chỉnh
@@ -343,7 +346,7 @@ const keeping = async act => {
 
 test('mọi số Arena trong Config.cs đều có chỗ ở đây, cùng khoảng kéo', () => keeping(() => {
   const text = readFileSync(new URL('../src/Config.cs', import.meta.url), 'utf8');
-  const all = [...text.matchAll(/\[Tune\("[^"]*", "[^"]*", ([\d.]+), ([\d.]+), [\d.]+\)\] public static float (Arena\w+)/g)].filter(m => !m[3].startsWith('ArenaView'));
+  const all = [...text.matchAll(/\[Tune\("[^"]*", "[^"]*", ([\d.]+), ([\d.]+), [\d.]+\)\] public static float (Arena\w+)/g)].filter(m => !m[3].startsWith('ArenaView') && m[3] !== 'ArenaGuess');
   assert.equal(all.length, 14);
   const flat = () => Object.values(RULES).flat();
   for (const [, min, max, name] of all) for (const [push, stop] of [[-1e9, +min], [1e9, +max]]) {

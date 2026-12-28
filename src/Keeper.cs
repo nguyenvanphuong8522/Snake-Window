@@ -399,8 +399,10 @@ sealed partial class Keeper : ApplicationContext
 
     // ------------------------------------------------------------------ xếp hạng
 
-    /// <summary>Đã tham gia bảng xếp hạng chưa. Chưa thì không có gì được gửi đi.</summary>
-    public bool Ranked => _nest.RankKey != null;
+    /// <summary>Đã tham gia bảng xếp hạng chưa, và có đang đăng nhập không. Chưa thì không có gì được gửi đi.</summary>
+    public bool Ranked => HasRow && SignedIn;
+    /// <summary>Con rắn này có dòng trên bảng, kể cả dòng từ hồi chưa bắt đăng nhập.</summary>
+    public bool HasRow => _nest.RankKey != null;
     public string RankName => _nest.RankName ?? "";
     Task _sending = Task.CompletedTask; // mọi lần gửi điểm còn dở
     bool _leavingRank;
@@ -413,16 +415,24 @@ sealed partial class Keeper : ApplicationContext
 
     public Task<Board> SendScore(bool view)
     {
-        var sent = Heed(Ranking.Send(_nest.RankKey!, RankName, _nest.Get(0), view));
+        var sent = Heed(Ranking.Send(User, _nest.Token ?? "", _nest.RankKey!, RankName, _nest.Get(0), view));
         _sending = _sending.IsCompleted ? sent : Task.WhenAll(_sending, sent);
         return sent;
+    }
+
+    /// <summary>Máy chủ nói máy này không còn đăng nhập nữa thì để phần tài khoản lo: báo cho người chơi và thôi gửi.</summary>
+    async Task<Board> Heard(Task<Board> sent)
+    {
+        var board = await sent;
+        if (board.Error == Cloud.Explain("signed_out") && SignedIn) _ = SaveOnline();
+        return board;
     }
 
     /// <summary>Tham gia, hoặc đổi tên nếu đã tham gia. Chỉ nhớ lại khi máy chủ đã nhận.</summary>
     public async Task<Board> JoinRanking(string name)
     {
         string key = _nest.RankKey ?? Ranking.NewKey();
-        var board = await Ranking.Send(key, name.Trim(), _nest.Get(0), true);
+        var board = await Heard(Ranking.Send(User, _nest.Token ?? "", key, name.Trim(), _nest.Get(0), true));
         if (board.Me is not { } me) return board;
         (_nest.RankKey, _nest.RankName) = (key, me.Name);
         Raise(me.Arena);

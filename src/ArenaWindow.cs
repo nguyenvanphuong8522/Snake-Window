@@ -26,7 +26,7 @@ sealed class ArenaWindow : Form
     Font _small = null!, _text = null!, _strong = null!, _big = null!;
     float _k = 1;
 
-    Vector2 _eye, _lead; // _lead: máy quay nhìn trước đầu rắn chừng nào
+    Vector2 _eye, _lead; // _lead: máy quay đang lệch đầu rắn chừng nào
     Fighter? _star;      // con đang được máy quay theo
     float _zoom = 1, _want, _sinceEnter, _sinceDeath = 100, _time;
     bool _boost, _full, _fresh = true;
@@ -251,12 +251,12 @@ sealed class ArenaWindow : Form
         _zoom = _fresh ? zoom : _zoom + (zoom - _zoom) * Math.Min(1, dt * 3);
         if (Math.Abs(_zoom - zoom) < zoom * 0.004f) _zoom = zoom;
         if (star == null) { _star = null; return; }
-        var lead = Fighter.Way(star.Angle) * 45;
+        var lead = star == me ? default : Fighter.Way(star.Angle) * 45; // rắn của mình thì luôn ở giữa: nhìn trước thì mỗi lần ngoặt cả sân trôi ngang, như bị trượt
         if (_fresh || star == me && star.Born < 0.3f && Vector2.Distance(star.Head + lead, _eye) > 400) _eye = star.Head + (_lead = lead);
         else if (star != me) _eye += (star.Head + lead - _eye) * (1 - MathF.Exp(-dt * 3));
         else
         {
-            // Rắn của mình thì máy quay gắn liền với đầu, quẹo là thấy cả sân quẹo theo ngay; chỉ phần nhìn trước là trôi từ từ.
+            // Rắn của mình thì máy quay gắn liền với đầu, quẹo là thấy cả sân quẹo theo ngay; chỉ lúc vừa quay về từ con khác là trôi từ từ.
             if (_star != me) _lead = _eye - star.Head;
             _lead += (lead - _lead) * (1 - MathF.Exp(-dt * 3));
             _eye = star.Head + _lead;
@@ -412,7 +412,7 @@ sealed class ArenaWindow : Form
 
     static string Reason(string? why) => why switch
     {
-        "join" => "Bạn tham gia bảng xếp hạng trước đã nhé.",
+        "join" => "Bạn đăng nhập và tham gia bảng xếp hạng trước đã nhé.",
         "full" => "Sân đang đủ 30 người. Lát nữa bạn thử lại nhé.",
         "elsewhere" => "Rắn của bạn vừa vào sân ở máy khác.",
         "idle" => "Bạn không cử động mấy phút rồi nên được mời ra nghỉ.",

@@ -10,7 +10,7 @@ sealed record Ranked(int? Rank, string Name, double Hours, int Meals, double Siz
 sealed record Board(Ranked? Me, List<Ranked>? Top, string? Error);
 
 /// <summary>
-/// Bảng xếp hạng. Chỉ gửi điểm sau khi người chơi tự bấm tham gia, và chỉ gửi biệt danh, tuổi, cỡ, số bữa
+/// Bảng xếp hạng, phải đăng nhập mới lên được. Chỉ gửi điểm sau khi người chơi tự bấm tham gia, và chỉ gửi biệt danh, tuổi, cỡ, số bữa
 /// cùng một khoá ngẫu nhiên để lần sau máy chủ nhận ra.
 /// </summary>
 static class Ranking
@@ -19,8 +19,8 @@ static class Ranking
 
     public static Task<Board> Top() => Ask(HttpMethod.Get, "/top", null);
 
-    public static Task<Board> Send(string key, string name, PetState pet, bool view) => Ask(HttpMethod.Post, "/score",
-        new { key, name, hours = Math.Round(pet.Hours, 3), meals = pet.Meals, size = Math.Round(Growth.Maturity(pet.Reared), 6), arena = Math.Round(pet.Arena, 5), view });
+    public static Task<Board> Send(string user, string token, string key, string name, PetState pet, bool view) => Ask(HttpMethod.Post, "/score",
+        new { user, token, key, name, hours = Math.Round(pet.Hours, 3), meals = pet.Meals, size = Math.Round(Growth.Maturity(pet.Reared), 6), arena = Math.Round(pet.Arena, 5), view });
 
     public static Task<Board> Leave(string key) => Ask(HttpMethod.Post, "/leave", new { key });
 

@@ -48,9 +48,10 @@ static class Config
     [Tune("Thè lưỡi", "Trung bình mấy giây thè một lần", 1, 60, 0.1)] public static float LickEvery = 7.5f;
     [Tune("Thè lưỡi", "Mỗi lần thè khoảng mấy giây", 0.3, 4, 0.05)] public static float LickTime = 2.05f;
 
-    // Đấu trường. Hai số đầu là cách nhìn; từ ArenaSpeed trở xuống là luật chơi do máy chủ giữ, tên và khoảng phải khớp KNOBS trong server/arena.js.
+    // Đấu trường. Ba số đầu là cách nhìn; từ ArenaSpeed trở xuống là luật chơi do máy chủ giữ, tên và khoảng phải khớp KNOBS trong server/arena.js.
     [Tune("Đấu trường: cách nhìn", "Nhìn xa cỡ nào", 300, 1600, 10)] public static float ArenaView = 620f; // chiều cao cửa sổ thấy được chừng này đơn vị sân
     [Tune("Đấu trường: cách nhìn", "Rắn lớn thì nhìn xa thêm", 0, 400, 10)] public static float ArenaViewGrow = 130f; // nhân với cỡ rắn
+    [Tune("Đấu trường: cách nhìn", "Đoán trước đường đi của rắn khác (0 là không)", 0, 1, 0.05)] public static float ArenaGuess = 1f; // 1 là đúng lúc với rắn của mình, 0 là chỉ diễn lại những gì đã nhận nên trễ
     [Tune("Luật đấu trường", "Tốc độ bò trong sân", 100, 400, 5)] public static float ArenaSpeed = 190f;
     [Tune("Luật đấu trường", "Giữ chuột lao nhanh gấp mấy lần", 1, 6, 0.1)] public static float ArenaDash = 2.4f;
     [Tune("Luật đấu trường", "Lao được mấy giây thì hết sức", 0.5, 10, 0.1)] public static float ArenaDashFor = 2f;

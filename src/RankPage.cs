@@ -15,23 +15,28 @@ sealed class RankPage : Panel
     readonly RankCard _card = new();
     readonly Label _head, _note;
     readonly Field _name = new() { Hint = "Biệt danh của bạn" };
-    readonly Pill _join, _rename, _leave, _cancel;
+    readonly Pill _join, _rename, _leave, _cancel, _enter;
+    readonly bool _forArena;
     readonly Reloader _refresh;
     readonly BackArrow _back;
     readonly ToolTip _tips = new();
     readonly List<Font> _fonts = [];
     bool _busy, _naming; // _naming: đã tham gia và đang gõ tên mới
+    List<Ranked> _top = [];
+    Ranked? _me;
+    RankLook _look = null!;
+    RankSheet? _sheet;   // đang xem kỹ một con
 
     public RankPage(Keeper keeper, Action home, float k, bool forArena)
     {
-        _keeper = keeper;
+        (_keeper, _forArena) = (keeper, forArena);
         BackColor = Paper;
         ForeColor = Ink;
         _back = new BackArrow(_podium.Backdrop) { AccessibleName = "Quay lại" };
         _back.Click += (_, _) => home();
         _tips.SetToolTip(_back, "Quay lại");
         _podium.Controls.Add(_back);
-        _head = new Label { Text = forArena ? "Đặt biệt danh để vào đấu trường" : "Đưa rắn của bạn lên bảng", ForeColor = Ink, UseMnemonic = false };
+        _head = new Label { ForeColor = Ink, UseMnemonic = false };
         _note = new Label { ForeColor = Faint, UseMnemonic = false };
         Pill Add(string text, Color fill, Color ink, Func<Task> click)
         {
@@ -43,6 +48,7 @@ sealed class RankPage : Panel
         _rename = Add("Đổi tên", Track, Ink, () => { Naming(true); return Task.CompletedTask; });
         _leave = Add("Rời bảng", Track, Ink, Quit);
         _cancel = Add("Huỷ", Track, Ink, () => { Naming(false); return Task.CompletedTask; });
+        _enter = Add("Đăng nhập", Leaf, Color.White, () => { _keeper.ShowAccount("Đăng nhập để lên bảng xếp hạng", () => _keeper.ShowRanking(_forArena)); return Task.CompletedTask; });
         _refresh = new Reloader(_podium.Backdrop) { AccessibleName = "Tải lại" };
         _refresh.Click += async (_, _) => await Look();
         _tips.SetToolTip(_refresh, "Tải lại");
@@ -54,7 +60,10 @@ sealed class RankPage : Panel
             if (e.KeyCode == Keys.Enter) await Join();
             else if (_naming) Naming(false);
         };
-        Controls.AddRange([_podium, _list, _card, _head, _note, _name, _join, _rename, _leave, _cancel]);
+        Controls.AddRange([_podium, _list, _card, _head, _note, _name, _join, _rename, _leave, _cancel, _enter]);
+        _podium.Picked += Peek;
+        _list.Picked += Peek;
+        _card.Picked += Peek;
         _name.Box.Text = keeper.RankName;
         Arrange(k);
         Dress();
@@ -63,6 +72,7 @@ sealed class RankPage : Panel
     public void Arrange(float k)
     {
         Rectangle Box(float x, float y, float w, float h) => new((int)MathF.Round(x * k), (int)MathF.Round(y * k), (int)MathF.Round(w * k), (int)MathF.Round(h * k));
+        CloseSheet();
         var old = _fonts.ToArray();
         _fonts.Clear();
         Font Face(string family, float size)
@@ -71,7 +81,7 @@ sealed class RankPage : Panel
             _fonts.Add(font);
             return font;
         }
-        var look = new RankLook(k, Face("Segoe UI Semibold", 14), Face("Segoe UI", 12), Face("Segoe UI Semibold", 18));
+        var look = _look = new RankLook(k, Face("Segoe UI Semibold", 14), Face("Segoe UI", 12), Face("Segoe UI Semibold", 18));
         SuspendLayout();
         Font = Face("Segoe UI", 13);
         _podium.Bounds = Box(0, 0, 360, 204);
@@ -102,7 +112,9 @@ sealed class RankPage : Panel
         _join.Bounds = _naming ? _place(178, 476, 80, 36) : _place(228, 476, 118, 36);
         _cancel.Bounds = _place(266, 476, 80, 36);
         _rename.Bounds = _place(72, 476, 104, 36);
-        _leave.Bounds = _place(184, 476, 104, 36);
+        bool old = !_keeper.SignedIn && _keeper.HasRow; // còn dòng từ hồi chưa bắt đăng nhập, phải rời được
+        _leave.Bounds = old ? _place(204, 476, 104, 36) : _place(184, 476, 104, 36);
+        _enter.Bounds = old ? _place(52, 476, 144, 36) : _place(100, 476, 160, 36);
     }
 
     /// <summary>Con lăn ở đâu trong cửa sổ cũng cuộn danh sách.</summary>
@@ -115,15 +127,18 @@ sealed class RankPage : Panel
     /// <summary>Chữ và nút tuỳ theo đã tham gia hay chưa.</summary>
     void Dress()
     {
-        bool joined = _keeper.Ranked;
+        bool joined = _keeper.Ranked, outside = !_keeper.SignedIn;
         if (!joined) _naming = false;
+        _head.Text = outside ? "Đăng nhập để đưa rắn lên bảng" : _forArena ? "Đặt biệt danh để vào đấu trường" : "Đưa rắn của bạn lên bảng";
         _join.Text = _naming ? "Lưu" : "Tham gia";
         _head.Visible = !joined;
         _card.Visible = joined;
-        _name.Visible = _join.Visible = !joined || _naming;
+        _name.Visible = _join.Visible = !outside && !joined || _naming;
+        _enter.Visible = outside;
         _cancel.Visible = _naming;
-        _rename.Visible = _leave.Visible = joined && !_naming;
-        foreach (var b in (Button[])[_join, _rename, _leave, _cancel, _refresh]) b.Enabled = !_busy;
+        _rename.Visible = joined && !_naming;
+        _leave.Visible = joined && !_naming || outside && _keeper.HasRow;
+        foreach (var b in (Button[])[_join, _rename, _leave, _cancel, _enter, _refresh]) b.Enabled = !_busy;
         Place();
     }
 
@@ -161,19 +176,59 @@ sealed class RankPage : Panel
         var board = await ask();
         if (IsDisposed) return; // đã quay về trong lúc chờ
         _busy = false;
+        bool renaming = _naming;
         if (named && board.Error == null) _naming = false;
+        if (named && !renaming && board.Error == null && _forArena) _keeper.ShowArena(); // tới đây là để vào đấu trường
         Dress();
         if (board.Error != null) { Say(board.Error, true); return; }
-        var top = board.Top ?? [];
+        var top = _top = board.Top ?? [];
+        _me = _keeper.Ranked ? board.Me : null;
         _podium.Show(top, _keeper.Chosen);
         _list.Rows = top.Skip(3).ToList();
-        if (!_keeper.Ranked) Say("Đặt biệt danh rồi bấm Tham gia. Chỉ biệt danh, tuổi, cỡ và số bữa của rắn được gửi lên mạng, ai cũng xem được. Muốn rời lúc nào cũng được.");
+        if (!_keeper.SignedIn) Say(_keeper.HasRow ? "Từ bản này phải có tài khoản mới lên bảng và vào đấu trường được. Rắn, tên và điểm của bạn vẫn còn, đăng nhập là gửi tiếp." : "Phải có tài khoản mới lên bảng và vào đấu trường được. Email không hiện cho người chơi khác.");
+        else if (!_keeper.Ranked) Say("Đặt biệt danh rồi bấm Tham gia. Ai cũng xem được biệt danh, tuổi, cỡ, số bữa của rắn và nó được thua bao nhiêu ở đấu trường. Muốn rời lúc nào cũng được.");
         else if (board.Me is { } me)
         {
             _card.Row = me with { Me = true };
             // Máy chủ chỉ công nhận dần số giờ nuôi từ trước khi tham gia.
             Say(_keeper.Chosen.State.Hours - me.Hours > 0.2 ? "Giờ nuôi từ trước được cộng dần, vài ngày nữa sẽ đủ." : "Điểm tự gửi mỗi giờ khi rắn đang chạy.");
         }
+    }
+
+    // ------------------------------------------------------------------ xem kỹ một con
+
+    /// <summary>Bấm vào ai thì mở bảng nhỏ kể thêm về con rắn đó.</summary>
+    void Peek(Ranked who)
+    {
+        CloseSheet();
+        List<(string, string)> facts = [("Đã nuôi", Age(who.Hours)), ("Đã ăn", $"{who.Meals} bữa")];
+        if (who.Arena is { } arena)
+        {
+            // Phần đấu trường cho hay lấy tính bằng giờ nuôi, ở đây đổi ra chiều dài.
+            double part = who.Size - Growth.Maturity(Math.Max(0, -Config.GrowHours * Math.Log(1 - Math.Min(0.9999, who.Size)) - arena));
+            facts.Add(("Ở đấu trường", Math.Abs(part) * (Config.AdultSize - Config.NewbornSize) < 0.005 ? "chưa thay đổi" : $"{(part > 0 ? "dài thêm" : "ngắn đi")} {Growth.MoreMetres(Math.Abs(part))}"));
+        }
+        if (_top.LastOrDefault(p => p.Rank < who.Rank) is { } above) facts.Add(($"Kém hạng {above.Rank}", Growth.MoreMetres(above.Size - who.Size)));
+        if (!who.Me && _me is { } me)
+        {
+            double more = who.Size - me.Size;
+            facts.Add(("So với bạn", Growth.Metres(who.Size) == Growth.Metres(me.Size) ? "dài bằng nhau" : $"{(more > 0 ? "dài hơn" : "ngắn hơn")} {Growth.MoreMetres(Math.Abs(more))}"));
+        }
+        var behind = new Bitmap(Width, Height);
+        DrawToBitmap(behind, ClientRectangle);
+        _sheet = new RankSheet(_look, behind, who, facts, Podium.Portrait(_look.K * 0.95f, who, _keeper.Chosen)) { Bounds = ClientRectangle };
+        _sheet.Closing += CloseSheet;
+        Controls.Add(_sheet);
+        _sheet.BringToFront();
+        _sheet.Take();
+    }
+
+    void CloseSheet()
+    {
+        if (_sheet is not { } sheet) return;
+        _sheet = null;
+        Select();
+        sheet.Dispose();
     }
 
     public static string Age(double hours) => hours >= 1 ? $"{(int)hours} giờ {(int)(hours * 60) % 60}p" : $"{(int)(hours * 60)} phút";
@@ -196,7 +251,7 @@ sealed record RankLook(float K, Font Strong, Font Small, Font Big)
         Right = Left | TextFormatFlags.Right, Middle = Left | TextFormatFlags.HorizontalCenter;
     public int Px(float x) => (int)MathF.Round(x * K);
 
-    /// <summary>Một dòng: hạng trong vòng tròn, tên, cỡ và số bữa ở dưới, tuổi bên phải.</summary>
+    /// <summary>Một dòng: hạng trong vòng tròn, tên, chiều dài bên phải.</summary>
     public void Row(Graphics g, Rectangle r, Ranked who)
     {
         g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -206,10 +261,9 @@ sealed record RankLook(float K, Font Strong, Font Small, Font Big)
         var spot = new Rectangle(r.X + Px(10), y, badge, Px(30));
         Pill.FillRound(g, spot, Px(15), who.Rank switch { 1 => Podium.Medals[0], 2 => Podium.Medals[1], 3 => Podium.Medals[2], _ => who.Me ? RankPage.Leaf : Color.White });
         TextRenderer.DrawText(g, rank, Small, spot, who.Me && who.Rank is not <= 3 ? Color.White : RankPage.Ink, Middle | TextFormatFlags.NoPadding);
-        int x = spot.Right + Px(8), age = Px(104), end = r.Right - Px(10) - age, half = r.Height / 2;
-        TextRenderer.DrawText(g, who.Name, Strong, new Rectangle(x, r.Y + Px(3), end - x, half), RankPage.Ink, Left);
-        TextRenderer.DrawText(g, $"Dài {Growth.Metres(who.Size)} · {who.Meals} bữa", Small, new Rectangle(x, r.Y + half - Px(1), end - x, half - Px(3)), RankPage.Faint, Left);
-        TextRenderer.DrawText(g, RankPage.Age(who.Hours), Strong, new Rectangle(end, r.Y, age, r.Height), who.Me ? RankPage.Leaf : RankPage.Ink, Right);
+        int x = spot.Right + Px(8), wide = Px(74), end = r.Right - Px(10) - wide;
+        TextRenderer.DrawText(g, who.Name, Strong, new Rectangle(x, r.Y, end - x, r.Height), RankPage.Ink, Left);
+        TextRenderer.DrawText(g, Growth.Metres(who.Size), Strong, new Rectangle(end, r.Y, wide, r.Height), who.Me ? RankPage.Leaf : RankPage.Ink, Right);
     }
 }
 
@@ -226,6 +280,8 @@ sealed class Podium : Control
     readonly Bitmap?[] _snakes = new Bitmap?[3];
     readonly PointF[] _feet = new PointF[3]; // điểm giữa chân con rắn trong ảnh của nó
     PetWindow? _mine;
+    /// <summary>Vừa bấm vào ai.</summary>
+    public event Action<Ranked>? Picked;
 
     public Podium()
     {
@@ -242,8 +298,22 @@ sealed class Podium : Control
     public void Show(List<Ranked> top, PetWindow mine)
     {
         (_top, _mine) = (top.Take(3).ToList(), mine);
-        AccessibleName = string.Join("; ", _top.Select(p => $"Hạng {p.Rank}: {p.Name}, {RankPage.Age(p.Hours)}"));
+        AccessibleName = string.Join("; ", _top.Select(p => $"Hạng {p.Rank}: {p.Name}, dài {Growth.Metres(p.Size)}"));
         Portraits();
+    }
+
+    /// <summary>Ai đứng ở chỗ này, tính cả con rắn trên bục.</summary>
+    Ranked? At(Point p)
+    {
+        foreach (var (place, x) in Steps)
+            if (place < _top?.Count && p.X >= x * _look.K && p.X < (x + Wide) * _look.K && p.Y >= (Tops[Math.Clamp((_top[place].Rank ?? 3) - 1, 0, 2)] - 60) * _look.K) return _top[place];
+        return null;
+    }
+    protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); Cursor = At(e.Location) == null ? Cursors.Default : Cursors.Hand; }
+    protected override void OnMouseClick(MouseEventArgs e)
+    {
+        base.OnMouseClick(e);
+        if (e.Button == MouseButtons.Left && At(e.Location) is { } who) Picked?.Invoke(who);
     }
 
     /// <summary>Vẽ sẵn rắn cho từng bậc: của mình thì đúng màu và vân đang mặc, của người khác thì màu gốc.</summary>
@@ -252,26 +322,30 @@ sealed class Podium : Control
         for (int i = 0; i < 3; i++) { _snakes[i]?.Dispose(); _snakes[i] = null; }
         if (_top is { Count: > 0 })
         {
-            using var painter = new SnakePainter();
-            using var canvas = new Canvas();
-            var model = Scene.Pose(_look.K * 0.74f);
             for (int i = 0; i < _top.Count; i++)
             {
-                bool me = _top[i].Me;
-                (painter.Paintjob, painter.Pattern) = (me ? _mine!.Paintjob : null, me ? _mine!.State.Pattern : Pattern.Diamond);
-                model.Grow(1, (float)_top[i].Size);
-                var box = SnakePainter.Bounds(model);
-                for (int n = 0; n < 12; n++) painter.Paint(canvas, model, box); // hướng đầu được làm mượt qua vài khung
-                float left = float.MaxValue, right = float.MinValue;
-                foreach (var p in model.Nodes) { left = Math.Min(left, p.X); right = Math.Max(right, p.X); }
-                _feet[i] = new PointF((left + right) / 2 - box.X, 2000 - box.Y);
-                _snakes[i] = canvas.Bitmap.Clone(new Rectangle(0, 0, box.Width, box.Height), canvas.Bitmap.PixelFormat);
+                (_snakes[i], _feet[i]) = Portrait(_look.K * 0.74f, _top[i], _mine!);
                 if (i != 1) continue;
                 _snakes[i]!.RotateFlip(RotateFlipType.RotateNoneFlipX); // con bên trái quay mặt vào giữa, đầu khỏi chạm nút quay lại
-                _feet[i].X = box.Width - _feet[i].X;
+                _feet[i].X = _snakes[i]!.Width - _feet[i].X;
             }
         }
         Invalidate(true);
+    }
+
+    /// <summary>Chân dung một con rắn, và điểm giữa chân nó trong ảnh.</summary>
+    public static (Bitmap Picture, PointF Foot) Portrait(float scale, Ranked who, PetWindow mine)
+    {
+        using var painter = new SnakePainter();
+        using var canvas = new Canvas();
+        var model = Scene.Pose(scale);
+        (painter.Paintjob, painter.Pattern) = (who.Me ? mine.Paintjob : null, who.Me ? mine.State.Pattern : Pattern.Diamond);
+        model.Grow(1, (float)who.Size);
+        var box = SnakePainter.Bounds(model);
+        for (int n = 0; n < 12; n++) painter.Paint(canvas, model, box); // hướng đầu được làm mượt qua vài khung
+        float left = float.MaxValue, right = float.MinValue;
+        foreach (var p in model.Nodes) { left = Math.Min(left, p.X); right = Math.Max(right, p.X); }
+        return (canvas.Bitmap.Clone(new Rectangle(0, 0, box.Width, box.Height), canvas.Bitmap.PixelFormat), new PointF((left + right) / 2 - box.X, 2000 - box.Y));
     }
 
     /// <summary>Trời và đồi, cũng là nền phía sau nút tải lại.</summary>
@@ -333,7 +407,7 @@ sealed class Podium : Control
             float down = (Height / k - top - 60) / 2 + 4; // chữ nằm giữa phần bục nhìn thấy
             TextRenderer.DrawText(g, $"{who?.Rank ?? place + 1}", _look.Big, Line(down, 24), who == null ? RankPage.Faint : RankPage.Ink, RankLook.Middle);
             TextRenderer.DrawText(g, who?.Name ?? "Còn trống", who == null ? _look.Small : _look.Strong, Line(down + 23, 19), who == null ? RankPage.Faint : RankPage.Ink, RankLook.Middle | TextFormatFlags.NoPadding);
-            if (who != null) TextRenderer.DrawText(g, RankPage.Age(who.Hours), _look.Small, Line(down + 41, 16), RankPage.Ink, RankLook.Middle);
+            if (who != null) TextRenderer.DrawText(g, Growth.Metres(who.Size), _look.Small, Line(down + 41, 16), RankPage.Ink, RankLook.Middle);
         }
     }
 
@@ -354,13 +428,18 @@ sealed class RankList : Roll
     protected override int Count => _rows?.Count ?? 0;
     protected override string Empty => _rows == null ? "" : "Chưa có ai từ hạng tư trở đi.\nRủ bạn bè nuôi rắn cùng nhé!";
     protected override void Row(Graphics g, Rectangle r, int i) => Look.Row(g, r, _rows![i]);
+    protected override float Tall => 42;
+    protected override bool Pickable => true;
+    protected override void Pick(int i) => Picked?.Invoke(_rows![i]);
+    /// <summary>Vừa bấm vào ai.</summary>
+    public event Action<Ranked>? Picked;
 
     public List<Ranked> Rows
     {
         set
         {
             _rows = value;
-            AccessibleDescription = string.Join("; ", value.Select(p => $"Hạng {p.Rank}: {p.Name}, {RankPage.Age(p.Hours)}"));
+            AccessibleDescription = string.Join("; ", value.Select(p => $"Hạng {p.Rank}: {p.Name}, dài {Growth.Metres(p.Size)}"));
             Refill();
         }
     }
@@ -384,6 +463,11 @@ abstract class Roll : Control
     protected abstract string Empty { get; }
     protected abstract void Row(Graphics g, Rectangle r, int i);
     protected virtual void Dressed() { }
+    /// <summary>Mỗi hàng cao bao nhiêu, kể cả khe bên dưới.</summary>
+    protected virtual float Tall => 50;
+    /// <summary>Bấm vào hàng có chuyện gì không.</summary>
+    protected virtual bool Pickable => false;
+    protected virtual void Pick(int i) { }
 
     protected void Refill()
     {
@@ -399,7 +483,7 @@ abstract class Roll : Control
         Scroll(_at);
     }
 
-    int Step => _look.Px(50);
+    int Step => _look.Px(Tall);
     float Most => Math.Max(0, Count * Step - _look.Px(6) - Height);
 
     void Scroll(float to)
@@ -437,7 +521,23 @@ abstract class Roll : Control
         _grab = e.Y >= thumb.Top && e.Y <= thumb.Bottom ? e.Y - thumb.Top : thumb.Height / 2;
         Drag(e.Y);
     }
-    protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); if (_grab >= 0) Drag(e.Y); }
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        if (_grab >= 0) Drag(e.Y);
+        else if (Pickable) Cursor = At(e.Location) < 0 ? Cursors.Default : Cursors.Hand;
+    }
+    protected override void OnMouseClick(MouseEventArgs e)
+    {
+        base.OnMouseClick(e);
+        if (Pickable && _grab < 0 && e.Button == MouseButtons.Left && At(e.Location) is >= 0 and var i) Pick(i);
+    }
+    /// <summary>Chỗ này là hàng thứ mấy, không trúng hàng nào thì -1.</summary>
+    int At(Point p)
+    {
+        int i = (int)((p.Y + _at) / Step);
+        return i < Count && p.Y + _at - i * Step < Step - _look.Px(6) && p.X >= _look.Px(4) && p.X < Width - _look.Px(12) ? i : -1;
+    }
     protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); _grab = -1; Invalidate(); }
     void Drag(float y) => Scroll((y - _grab) / Math.Max(1, Height - Thumb.Height) * Most);
 
@@ -474,14 +574,130 @@ sealed class RankCard : Control
 {
     RankLook _look = null!;
     Ranked? _row;
-    public RankCard() => SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
-    public Ranked Row { set { _row = value; AccessibleName = $"Bạn: hạng {value.Rank?.ToString() ?? "ngoài 1000"}, {RankPage.Age(value.Hours)}"; Invalidate(); } }
+    /// <summary>Vừa bấm vào thẻ.</summary>
+    public event Action<Ranked>? Picked;
+    public RankCard()
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
+        Cursor = Cursors.Hand;
+    }
+    protected override void OnMouseClick(MouseEventArgs e)
+    {
+        base.OnMouseClick(e);
+        if (e.Button == MouseButtons.Left && _row != null) Picked?.Invoke(_row);
+    }
+    public Ranked Row { set { _row = value; AccessibleName = $"Bạn: hạng {value.Rank?.ToString() ?? "ngoài 1000"}, dài {Growth.Metres(value.Size)}"; Invalidate(); } }
     public void Dress(RankLook look) { _look = look; Invalidate(); }
 
     protected override void OnPaint(PaintEventArgs e)
     {
         e.Graphics.Clear(RankPage.Paper);
         if (_row != null) _look.Row(e.Graphics, ClientRectangle, _row);
+    }
+}
+
+/// <summary>
+/// Bảng nhỏ nổi lên trên trang xếp hạng, kể thêm về một con rắn. Bấm ra ngoài, nút đóng hay phím Esc thì tắt.
+/// Nó phủ kín trang, nền là ảnh chụp của chính trang đó được làm tối đi.
+/// </summary>
+sealed class RankSheet : Control
+{
+    readonly RankLook _look;
+    readonly Bitmap _behind, _snake;
+    readonly PointF _foot;
+    readonly Ranked _who;
+    readonly List<(string Name, string Value)> _facts;
+    readonly Cross _close;
+    readonly Rectangle _box;
+
+    public event Action? Closing;
+
+    public RankSheet(RankLook look, Bitmap behind, Ranked who, List<(string, string)> facts, (Bitmap Picture, PointF Foot) snake)
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.Opaque, true);
+        (_look, _behind, _who, _facts, (_snake, _foot)) = (look, behind, who, facts, snake);
+        using (var g = Graphics.FromImage(behind))
+        using (var dark = new SolidBrush(Color.FromArgb(120, 24, 34, 24))) g.FillRectangle(dark, 0, 0, behind.Width, behind.Height);
+        int wide = look.Px(288), tall = look.Px(Head + 12 + facts.Count * Line);
+        _box = new Rectangle((behind.Width - wide) / 2, (behind.Height - tall) / 2, wide, tall);
+        AccessibleRole = AccessibleRole.Dialog;
+        AccessibleName = $"{who.Name}, {Place}, dài {Growth.Metres(who.Size)}; " + string.Join("; ", facts.Select(f => $"{f.Item1}: {f.Item2}"));
+        _close = new Cross(Sky) { AccessibleName = "Đóng", Bounds = new Rectangle(_box.Right - look.Px(38), _box.Y + look.Px(10), look.Px(28), look.Px(28)) };
+        _close.Click += (_, _) => Closing?.Invoke();
+        Controls.Add(_close);
+    }
+
+    const int Head = 178, Line = 30; // phần trên có con rắn, tên và chiều dài; mỗi dòng bên dưới
+    string Place => _who.Rank is { } n ? $"Hạng {n}" : "Ngoài hạng 1000";
+
+    public void Take() => _close.Select();
+
+    protected override bool ProcessDialogKey(Keys key)
+    {
+        if (key == Keys.Escape) { Closing?.Invoke(); return true; }
+        return (key & Keys.KeyCode) == Keys.Tab || base.ProcessDialogKey(key); // không cho nhảy xuống các nút bên dưới
+    }
+    protected override void OnMouseWheel(MouseEventArgs e) { if (e is HandledMouseEventArgs once) once.Handled = true; }
+    protected override void OnMouseClick(MouseEventArgs e)
+    {
+        base.OnMouseClick(e);
+        if (!_box.Contains(e.Location)) Closing?.Invoke();
+    }
+
+    /// <summary>Phần trời ở nửa trên, cũng là nền sau nút đóng.</summary>
+    void Sky(Graphics g)
+    {
+        var top = new Rectangle(_box.X, _box.Y, _box.Width, _look.Px(112));
+        using var sky = new LinearGradientBrush(new Rectangle(top.X, top.Y - 1, top.Width, top.Height + 2), Color.FromArgb(176, 220, 236), Color.FromArgb(238, 246, 222), LinearGradientMode.Vertical);
+        g.FillRectangle(sky, top);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        using var hill = new SolidBrush(Color.FromArgb(146, 194, 106));
+        g.FillEllipse(hill, top.X - _look.Px(30), top.Bottom - _look.Px(20), top.Width + _look.Px(60), _look.Px(60));
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.DrawImageUnscaled(_behind, 0, 0);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        int Px(float x) => _look.Px(x);
+        Pill.FillRound(g, _box, Px(16), RankPage.Paper);
+        using (var round = Pill.Round(_box, Px(16)))
+        {
+            var before = g.Save();
+            g.SetClip(round);
+            g.IntersectClip(new Rectangle(_box.X, _box.Y, _box.Width, Px(112)));
+            Sky(g);
+            g.Restore(before);
+        }
+        g.DrawImage(_snake, new Rectangle((int)(_box.X + _box.Width / 2f - _foot.X), (int)(_box.Y + Px(108) - _foot.Y), _snake.Width, _snake.Height), 0, 0, _snake.Width, _snake.Height, GraphicsUnit.Pixel);
+        Rectangle Row(float y, float h) => new(_box.X + Px(16), _box.Y + Px(y), _box.Width - Px(32), Px(h));
+        TextRenderer.DrawText(g, _who.Name, _look.Big, Row(118, 28), RankPage.Ink, RankLook.Middle);
+        TextRenderer.DrawText(g, $"{Place} · Dài {Growth.Metres(_who.Size)}", _look.Strong, Row(146, 22), RankPage.Leaf, RankLook.Middle);
+        using var line = new Pen(RankPage.Track, Math.Max(1, _look.K));
+        for (int i = 0; i < _facts.Count; i++)
+        {
+            var at = Row(Head + i * Line, Line);
+            g.DrawLine(line, at.X, at.Y, at.Right, at.Y);
+            TextRenderer.DrawText(g, _facts[i].Name, _look.Small, at, RankPage.Faint, RankLook.Left);
+            TextRenderer.DrawText(g, _facts[i].Value, _look.Strong, at, RankPage.Ink, RankLook.Right);
+        }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) { _behind.Dispose(); _snake.Dispose(); }
+        base.Dispose(disposing);
+    }
+}
+
+/// <summary>Nút đóng: dấu nhân.</summary>
+sealed class Cross(Action<Graphics> behind) : RoundIcon(behind)
+{
+    protected override void Draw(Graphics g, Brush brush, Pen line)
+    {
+        g.DrawLine(line, 0.35f, 0.35f, 0.65f, 0.65f);
+        g.DrawLine(line, 0.65f, 0.35f, 0.35f, 0.65f);
     }
 }
 

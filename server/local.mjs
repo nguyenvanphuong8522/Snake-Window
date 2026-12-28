@@ -11,8 +11,10 @@ import { Room, RULES } from './arena.js';
 
 export function openDb(file) {
   const db = new DatabaseSync(file);
-  db.exec(readFileSync(new URL('./schema.sql', import.meta.url), 'utf8'));
-  if (!db.prepare('PRAGMA table_info(players)').all().some(c => c.name === 'arena')) db.exec(readFileSync(new URL('./them-cot-1.25.sql', import.meta.url), 'utf8')); // file lập từ bản trước
+  const run = name => db.exec(readFileSync(new URL(name, import.meta.url), 'utf8')), had = db.prepare('PRAGMA table_info(players)').all().map(c => c.name);
+  if (had.length > 0 && !had.includes('arena')) run('./them-cot-1.25.sql'); // file lập từ bản trước
+  if (had.length > 0 && !had.includes('owner')) run('./them-cot-1.27.sql');
+  run('./schema.sql');
   const statement = (sql, args = []) => ({
     bind: (...a) => statement(sql, a),
     first: async () => db.prepare(sql).get(...args) ?? null, // cả lệnh ghi có RETURNING
@@ -65,7 +67,7 @@ function wander(room, count) {
     const key = TRIAL + i.toString(16).padStart(8, '0'), color = [null, 0xD98C4A, 0x5B8FD6, 0xC45A6B, 0x8E6BC4, 0xD4B23C][i % 6];
     const hello = () => {
       const line = room.open({ send() {}, close() { setTimeout(hello, 3000); } });
-      line.message(JSON.stringify({ t: 'hello', v: 2, key, color, pattern: i % 6 }));
+      line.message(JSON.stringify({ t: 'hello', v: 3, key, color, pattern: i % 6 }));
       let turn = 0, spin = 0;
       const steer = setInterval(() => {
         const me = [...room.people.values()].find(p => p.who === `thu-${i}`);

@@ -14,10 +14,11 @@ sealed partial class Keeper
     public DateTime? SavedAt { get; private set; }
     public SavedSnake Mine => SavedSnake.Of(_nest.Get(0), _nest.RankKey, _nest.RankName);
 
-    public void ShowAccount()
+    /// <summary>why là lý do cần đăng nhập, then là việc làm tiếp khi đã đăng nhập xong.</summary>
+    public void ShowAccount(string? why = null, Action? then = null)
     {
         ShowPanel();
-        _panel!.ShowAccount();
+        _panel!.ShowAccount(why, then);
     }
 
     /// <summary>Lập tài khoản với con rắn đang nuôi; đang ở tài khoản kiểu cũ thì tài khoản đó được thay. Trả về câu báo lỗi, null là xong.</summary>

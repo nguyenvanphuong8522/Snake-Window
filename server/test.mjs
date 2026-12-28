@@ -11,8 +11,12 @@ function world() {
     const r = await worker.fetch(new Request('http://x' + path, body || raw ? { method: 'POST', body: raw ?? JSON.stringify(body) } : {}), env);
     return { status: r.status, ...(await r.json()) };
   };
-  return { env, send, score: (k, more) => send('/score', { key: key(k), name: 'Rắn ' + k, hours: 1, meals: 0, size: 0.01, ...more }) };
+  // Mỗi khoá có tài khoản riêng, lập ở lần gửi đầu.
+  const tokens = new Map(), token = k => tokens.get(k) ?? tokens.set(k, send('/account/new', { user: 'nguoi_' + k, proof: key(5000 + k), save: snake() }).then(r => r.token)).get(k);
+  const score = async (k, more) => send('/score', { user: 'nguoi_' + k, token: await token(k), key: key(k), name: 'Rắn ' + k, hours: 1, meals: 0, size: 0.01, ...more });
+  return { env, send, score, token };
 }
+const snake = more => ({ hours: 30, meals: 25, bonus: 1.5, color: null, pattern: 'Diamond', rankKey: null, rankName: null, ...more });
 /** Tua đồng hồ của máy chủ. */
 function clock(t) {
   let now = 1_800_000_000_000;
@@ -39,7 +43,7 @@ test('phần đấu trường cho hay lấy: giữ riêng, cộng vào cỡ trê
   assert.equal(me.arena, -3);
   near(H(me.size), H(0.18) - 3);
   near(top[0].size, me.size);
-  assert.equal(top[0].arena, undefined);
+  assert.equal(top[0].arena, -3);
   await send('/leave', { key: key(1) });
   await keepArena(env.DB, id, { arena: 9, fed: 0, day: 0 });
   assert.equal(await findPlayer(env.DB, key(1)), null);
@@ -84,19 +88,66 @@ test('gửi dồn dập thì chỉ ghi một lần mỗi phút, đổi tên thì
 
 test('thứ hạng, đồng hạng, và người ngoài 50 hạng đầu', async t => {
   clock(t); const { score } = world();
-  for (let i = 1; i <= 60; i++) await score(i, { hours: 24 - i * 0.1 });
-  await score(61, { hours: 23.9 });
-  const last = await score(60, { view: true, hours: 18 });
+  for (let i = 1; i <= 60; i++) await score(i, { hours: 20, size: 0.18 - i * 0.001 });
+  await score(61, { hours: 20, size: 0.179 });
+  const last = await score(60, { view: true, hours: 20, size: 0.12 });
   assert.equal(last.me.rank, 61); assert.equal(last.top.length, 50); assert.ok(!last.top.some(p => p.me));
   assert.deepEqual(last.top.slice(0, 3).map(p => p.rank), [1, 1, 3]);
   const second = await score(2, { view: true });
   assert.equal(second.top.find(p => p.me).name, 'Rắn 2'); assert.equal(second.me.rank, 3);
 });
 
+test('xếp theo chiều dài, tính cả đấu trường, chứ không theo giờ nuôi', async t => {
+  clock(t); const { env, score, send } = world();
+  await score(1, { hours: 20, size: 0.10 }); await score(2, { hours: 15, size: 0.12 }); await score(3, { hours: 6, size: 0.05 });
+  const names = async () => (await send('/top')).top.map(p => p.name).join();
+  assert.equal(await names(), 'Rắn 2,Rắn 1,Rắn 3');
+  await keepArena(env.DB, (await findPlayer(env.DB, key(3))).id, { arena: 20, fed: 0, day: 0 });
+  await keepArena(env.DB, (await findPlayer(env.DB, key(2))).id, { arena: -5, fed: 0, day: 0 });
+  assert.equal(await names(), 'Rắn 3,Rắn 1,Rắn 2');
+  for (const [k, rank] of [[3, 1], [1, 2], [2, 3]]) { const { me, top } = await score(k, { view: true }); assert.equal(me.rank, rank); assert.equal(top.find(p => p.me).rank, rank); }
+  const sizes = (await send('/top')).top.map(p => p.size); assert.deepEqual(sizes, [...sizes].sort((a, b) => b - a));
+});
+
+test('phải đăng nhập mới lên bảng và vào đấu trường được', async t => {
+  clock(t); const { env, score, send, token } = world(), mine = await token(1);
+  for (const [more, error] of [[{ user: undefined }, 'account'], [{ token: undefined }, 'account'], [{ token: 'x' }, 'account'], [{ user: 5 }, 'account'], [{ token: key(9) }, 'signed_out'], [{ user: 'nguoi_2' }, 'signed_out']]) {
+    const r = await score(1, more); assert.deepEqual([r.status, r.error], [401, error], JSON.stringify(more));
+  }
+  assert.equal((await send('/top')).top.length, 0);
+  assert.equal(await findPlayer(env.DB, key(1)), null);
+  assert.equal((await score(1)).status, 200);
+  assert.equal((await findPlayer(env.DB, key(1))).name, 'Rắn 1');
+  await send('/account/logout', { user: 'nguoi_1', token: mine });
+  assert.equal((await score(1)).error, 'signed_out');
+  assert.ok(!JSON.stringify(await env.DB.prepare('SELECT * FROM players').first()).includes('nguoi_1'));
+});
+
+test('mỗi tài khoản chỉ một con trên bảng', async t => {
+  clock(t); const { score, send } = world();
+  await score(1); await score(2); await score(1, { key: key(77), name: 'Con mới' });
+  assert.deepEqual((await send('/top')).top.map(p => p.name).sort(), ['Con mới', 'Rắn 2']);
+});
+
+test('dòng từ hồi chưa bắt đăng nhập: còn hiện một tuần, không vào được sân, đăng nhập thì nhận lại đủ', async t => {
+  const pass = clock(t), { env, score, send } = world();
+  await score(1, { hours: 20, size: 0.1 }); await score(2);
+  await env.DB.prepare('UPDATE players SET owner = NULL, arena = 4 WHERE name = ?').bind('Rắn 1').run();
+  assert.equal((await send('/top')).top[0].name, 'Rắn 1');
+  assert.equal(await findPlayer(env.DB, key(1)), null);
+  assert.equal((await score(2, { view: true })).me.rank, 2);
+  pass(8 * 24);
+  assert.deepEqual((await send('/top')).top.map(p => p.name), ['Rắn 2']);
+  assert.equal((await score(2, { view: true })).me.rank, 1);
+  const back = await score(1, { hours: 20, size: 0.1, view: true });
+  assert.deepEqual([back.me.arena, back.me.rank, back.me.hours], [4, 1, 20]);
+  assert.ok(await findPlayer(env.DB, key(1)));
+});
+
 test('không lộ khoá hay id ra ngoài', async t => {
   clock(t); const { env, score, send } = world();
   await score(1);
-  assert.deepEqual(Object.keys((await send('/top')).top[0]).sort(), ['hours', 'meals', 'name', 'rank', 'size']);
+  assert.deepEqual(Object.keys((await send('/top')).top[0]).sort(), ['arena', 'hours', 'meals', 'name', 'rank', 'size']);
   const row = await env.DB.prepare('SELECT * FROM players').first();
   assert.notEqual(row.id, key(1));
 });
@@ -125,7 +176,6 @@ test('gọi quá nhiều thì bị chặn', async t => {
 
 // ------------------------------------------------------------------ tài khoản
 
-const snake = more => ({ hours: 30, meals: 25, bonus: 1.5, color: null, pattern: 'Diamond', rankKey: null, rankName: null, ...more });
 const pass1 = key(101), pass2 = key(102);
 
 test('đổi máy: đăng nhập ở máy mới là có lại đúng con rắn, máy cũ không ghi đè được nữa', async t => {

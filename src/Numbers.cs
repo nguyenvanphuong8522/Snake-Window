@@ -28,7 +28,7 @@ static class Numbers
     public static Version Mine => typeof(Numbers).Assembly.GetName().Version!;
 
     /// <summary>Luật đấu trường: máy chủ giữ, app chỉ nghe theo. Các số còn lại là của app.</summary>
-    public static bool OnServer(string name) => name.StartsWith("Arena") && !name.StartsWith(nameof(Config.ArenaView));
+    public static bool OnServer(string name) => name.StartsWith("Arena") && !name.StartsWith(nameof(Config.ArenaView)) && name != nameof(Config.ArenaGuess);
 
     /// <summary>Các số đang dùng của app hay của máy chủ, để gửi đi.</summary>
     public static Dictionary<string, double> Current(bool server) =>

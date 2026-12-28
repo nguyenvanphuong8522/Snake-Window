@@ -3,7 +3,7 @@
 // Field là luật chơi, chỉ tính toán. Room nối Field với người chơi qua những đường truyền có send(), close().
 //
 // Người chơi gửi lên: tin đầu là JSON {t:'hello', v, key, color, pattern}, sau đó chỉ gửi 4 byte: hướng (2 byte), đang lao, số thứ tự của lần gửi.
-// Máy chủ gửi về: JSON cho những việc lâu lâu mới có, và ảnh chụp sân dạng nhị phân 10 lần mỗi giây, xem snapshot().
+// Máy chủ gửi về: JSON cho những việc lâu lâu mới có, và ảnh chụp sân dạng nhị phân mỗi nhịp một lần, xem snapshot().
 
 // Những số có tên trong KNOBS ở dưới thì chỉnh bằng bảng chỉnh số (dotnet run -c Tune), không cần sửa ở đây: số ở đây chỉ dùng
 // khi chưa nhận được số từ bảng.
@@ -323,7 +323,7 @@ export class Room {
     let hello;
     try { hello = text.length <= 400 ? JSON.parse(text) : null; } catch { hello = null; }
     if (hello?.t !== 'hello' || typeof hello.key !== 'string' || !/^[0-9a-f]{64}$/.test(hello.key)) return this.kick(link, 'broken');
-    if (hello.v !== 2) return this.kick(link, 'version');
+    if (hello.v !== 3) return this.kick(link, 'version');
     const who = await this.find(hello.key);
     if (link.gone) return;
     if (!who) return this.kick(link, 'join');
@@ -500,14 +500,14 @@ export class Room {
     }
   }
 
-  /** Nhịp (4 byte), bán kính sân (2), số con (1), rồi mỗi con 10 byte: số của con rắn, x và y nhân 4, hướng, cờ (1 lao, 2 được che chở), sức, lần gửi mới nhất đã nhận được. */
+  /** Nhịp (4 byte), bán kính sân (2), số con (1), rồi mỗi con 12 byte: số của con rắn, x và y nhân 4, hướng, cờ (1 lao, 2 được che chở), sức, lần gửi mới nhất đã nhận được, hướng đang muốn quẹo tới (để máy khác tính trước đường đi). */
   snapshot() {
-    const live = [...this.field.snakes.values()].filter(s => s.alive), bytes = new Uint8Array(7 + live.length * 10), view = new DataView(bytes.buffer);
+    const live = [...this.field.snakes.values()].filter(s => s.alive), bytes = new Uint8Array(7 + live.length * 12), view = new DataView(bytes.buffer);
     view.setUint32(0, this.field.tick, true);
     view.setUint16(4, Math.round(this.field.radius), true);
     bytes[6] = live.length;
     live.forEach((s, i) => {
-      const at = 7 + i * 10;
+      const at = 7 + i * 12;
       bytes[at] = s.id;
       view.setInt16(at + 1, Math.round(s.x * 4), true);
       view.setInt16(at + 3, Math.round(s.y * 4), true);
@@ -515,6 +515,7 @@ export class Room {
       bytes[at + 7] = (s.dashing ? 1 : 0) | (s.shield > 0 ? 2 : 0);
       bytes[at + 8] = Math.round(s.power * 255);
       bytes[at + 9] = s.seen;
+      view.setUint16(at + 10, Math.round((s.want / TAU % 1 + 1) % 1 * 65536) & 65535, true);
     });
     return bytes;
   }

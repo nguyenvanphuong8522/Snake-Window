@@ -63,6 +63,7 @@ static class Cloud
         "mail_full" => "Hôm nay máy chủ đã gửi hết số thư cho phép, mai bạn thử lại nhé.",
         "mail_failed" => "Không gửi được thư tới địa chỉ đó. Bạn xem lại rồi thử lại nhé.",
         "mail_off" => "Máy chủ chưa mở phần gửi thư.",
+        "account" => "Bạn đăng nhập trước đã nhé.",
         "signed_out" => "Tài khoản đã đăng nhập ở máy khác, nên máy này không lưu lên nữa.",
         "too_many" => "Bạn thử hơi nhanh, chờ một phút rồi làm lại nhé.",
         "offline" => "Không nối được tới máy chủ.\nBạn xem lại mạng rồi thử lại nhé.",

@@ -28,6 +28,9 @@ sealed partial class Snake
         _dizzy = hurt ? 1 : 0;
     }
 
+    /// <summary>Thân ở chỗ cách đầu t phần chiều dài thì dày bằng mấy phần chỗ dày nhất, theo cách máy chủ xét va chạm: slim() trong arena.js.</summary>
+    public static float Slim(float t) => t < 0.32f ? 0.72f + 0.28f * MathF.Sin(t / 0.32f * MathF.PI / 2) : t < 0.5f ? 1 : 1 - 0.88f * MathF.Pow((t - 0.5f) / 0.5f, 1.4f);
+
     /// <summary>Chỗ của từng đốt, đầu trước.</summary>
     public Span<Vector2> Lie => _pos;
 }
