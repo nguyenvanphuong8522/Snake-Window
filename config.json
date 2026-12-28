@@ -1,0 +1,19 @@
+{
+  "version": "1.28.2",
+  "numbers": {
+    "ArenaSpeed": 230,
+    "ArenaDash": 3,
+    "ArenaDashFor": 2,
+    "ArenaRest": 6,
+    "ArenaTurn": 14,
+    "ArenaTurnGrow": 11,
+    "ArenaWait": 20,
+    "ArenaShield": 3,
+    "ArenaLose": 0.04,
+    "ArenaKeep": 0.8,
+    "ArenaDrop": 0.8,
+    "ArenaLeast": 0.2,
+    "ArenaSlow": 5,
+    "ArenaRot": 40
+  }
+}
