@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Iconda: nuôi một con rắn trên màn hình Windows</title>
+<meta name="description" content="Iconda là trò chơi miễn phí cho Windows: một con rắn bò trên màn hình, leo cửa sổ, ăn icon, lớn dần mỗi ngày và vào đấu trường với rắn của người khác.">
+<link rel="canonical" href="https://ran.nvphuong.io.vn/">
+<link rel="alternate" hreflang="vi" href="https://ran.nvphuong.io.vn/">
+<link rel="alternate" hreflang="en" href="https://ran.nvphuong.io.vn/en/">
+<link rel="alternate" hreflang="x-default" href="https://ran.nvphuong.io.vn/en/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Iconda: nuôi một con rắn trên màn hình Windows">
+<meta property="og:description" content="Iconda là trò chơi miễn phí cho Windows: một con rắn bò trên màn hình, leo cửa sổ, ăn icon, lớn dần mỗi ngày và vào đấu trường với rắn của người khác.">
+<meta property="og:url" content="https://ran.nvphuong.io.vn/">
+<meta property="og:image" content="https://ran.nvphuong.io.vn/hinh/iconda.jpg">
+<meta name="twitter:card" content="summary">
+<meta name="theme-color" content="#a9d9ee">
+<link rel="icon" href="/hinh/icon.png">
+<link rel="stylesheet" href="/trang.css">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":["VideoGame","SoftwareApplication"],"name":"Iconda","url":"https://ran.nvphuong.io.vn/","image":"https://ran.nvphuong.io.vn/hinh/iconda.jpg","description":"Iconda là trò chơi miễn phí cho Windows: một con rắn bò trên màn hình, leo cửa sổ, ăn icon, lớn dần mỗi ngày và vào đấu trường với rắn của người khác.","applicationCategory":"GameApplication","operatingSystem":"Windows 10, Windows 11","inLanguage":["vi","en"],"author":{"@type":"Organization","name":"VPStudio"},"offers":{"@type":"Offer","price":"0","priceCurrency":"USD","url":"https://apps.microsoft.com/detail/9NC0RWKCTWNT"}}</script>
+<script type="module" src="/trang.js"></script>
+</head>
+<body>
+<header class="desk">
+  <div class="top"><span class="brand"><img src="/hinh/icon.png" width="34" height="34" alt="">Iconda</span><span class="right"><button type="button" class="go" data-go="Cho rắn bò" data-stop="Dừng rắn"></button><a href="/en/" hreflang="en" lang="en">English</a></span></div>
+  <div class="window">
+    <div class="bar" aria-hidden="true"><span>Iconda</span><svg viewBox="0 0 126 38"><path d="M16 20h10M58 14h10v10H58zM100 14l10 10M110 14l-10 10"/></svg></div>
+    <div class="inside">
+      <h1>Nuôi một con rắn ngay trên màn hình Windows</h1>
+      <p>Nó bò trên thanh tác vụ, leo qua các cửa sổ đang mở và nuốt icon bạn thả cho. Bạn cứ làm việc, nó cứ sống phần nó.</p>
+      <div class="get"><a class="button" href="https://apps.microsoft.com/detail/9NC0RWKCTWNT">Tải từ Microsoft Store</a><span class="small">Miễn phí, cho Windows 10 và 11</span></div>
+    </div>
+  </div>
+  <div class="prey" aria-hidden="true"></div>
+  <div class="taskbar" aria-hidden="true"><i style="--c:#3b8fe0"></i><i style="--c:#e9b63a"></i><i style="--c:#d9566f"></i><i style="--c:#3f9a63"></i></div>
+  <canvas class="snake" aria-hidden="true"></canvas>
+</header>
+<main>
+  <section>
+    <div class="wide habits">
+      <h2>Một ngày của con rắn</h2>
+      <dl>
+        <div><dt>Đói thì ăn icon</dt><dd>Kéo một icon ngoài desktop thả vào rắn, nó nuốt luôn. Icon chỉ bị giấu đi một lúc, tiêu xong lại hiện. File của bạn không bị xoá, không bị dời đi đâu.</dd></div>
+        <div><dt>Leo cửa sổ như leo cây</dt><dd>Trình duyệt, Word hay thư mục đang mở, nó leo lên nóc rồi nhảy sang cửa sổ bên cạnh. Cần tập trung thì cho nó ngủ, hoặc bắt nó ở yên ngoài desktop.</dd></div>
+        <div><dt>Bị nắm cổ ném đi</dt><dd>Đang chắn chỗ bạn làm việc? Dùng chuột nắm nó lên rồi ném sang góc khác.</dd></div>
+        <div><dt>Lớn lên và lột da</dt><dd>Rắn dài thêm mỗi ngày, không có mức cuối. Lớn thêm một đoạn thì nó lột da, lớp da cũ được cất vào bộ sưu tập.</dd></div>
+      </dl>
+    </div>
+  </section>
+  <section class="skins">
+    <div class="wide">
+      <h2>Chọn áo cho rắn</h2>
+      <p>Sáu kiểu vân, màu nào cũng pha được. Bấm thử xem, con rắn ở đầu trang cũng thay theo.</p>
+      <div class="model" role="img" aria-label="Con rắn với vân da đang chọn"></div>
+      <div class="choices" role="group" aria-label="Chọn vân da">
+        <button type="button" value="diamond" aria-pressed="true" style="--c:#74a33a">Hoa thoi</button>
+        <button type="button" value="net" aria-pressed="false" style="--c:#e39a32">Trăn gấm</button>
+        <button type="button" value="bands" aria-pressed="false" style="--c:#cf4636">Khoang</button>
+        <button type="button" value="stripes" aria-pressed="false" style="--c:#3f78d0">Sọc dọc</button>
+        <button type="button" value="spots" aria-pressed="false" style="--c:#2fa39a">Đốm tròn</button>
+        <button type="button" value="plain" aria-pressed="false" style="--c:#8a5cc8">Trơn</button>
+      </div>
+    </div>
+  </section>
+  <section class="arena">
+    <div class="wide">
+      <img src="/hinh/san-vi.jpg" width="1120" height="700" loading="lazy" alt="Sân đấu nhìn từ trên xuống, nhiều con rắn đủ màu đang bò quanh nhau, góc phải là bảng số lần hạ">
+      <div><h2>Mang rắn vào đấu trường</h2><p>Con rắn bạn nuôi vào sân đúng cỡ, đúng màu, cùng lúc tới 30 người. Ai đâm đầu vào thân đối thủ là thua, và để lại hạt cho người khác ăn.</p><p>Ăn hạt thì rắn dài thêm thật, thua thì gầy đi một chút. Con dài nhất đứng đầu bảng xếp hạng.</p></div>
+    </div>
+  </section>
+  <section>
+    <div class="ask">
+      <h2>Hỏi trước khi tải</h2>
+      <details><summary>Rắn ăn icon thì có mất file không?</summary><p>Không. Trò chơi chỉ che icon trên màn hình một lúc. Nó không xoá, không chuyển, không đổi tên và không mở file của bạn.</p></details>
+      <details><summary>Có tốn tiền không?</summary><p>Không. Trò chơi miễn phí, không quảng cáo và không bán gì bên trong.</p></details>
+      <details><summary>Có làm chậm máy không?</summary><p>Trò chơi được làm để chạy trong lúc bạn làm việc khác. Lúc cần máy rảnh hẳn thì cho rắn ngủ hoặc thoát từ icon cạnh đồng hồ.</p></details>
+      <details><summary>Có phải tạo tài khoản không?</summary><p>Nuôi rắn thì không cần. Đấu trường và bảng xếp hạng cần đăng ký bằng email và có mạng. Người chơi khác không thấy email của bạn.</p></details>
+      <details><summary>Máy nào chạy được?</summary><p>Máy tính Windows 10 hoặc 11, loại 64-bit. Chưa có bản cho điện thoại và máy Mac.</p></details>
+    </div>
+  </section>
+  <section class="last">
+    <h2>Thả rắn ra thôi</h2>
+    <p>Tải về, mở lên là nó bò. Không ưng thì gỡ như mọi ứng dụng khác.</p>
+    <div class="get"><a class="button" href="https://apps.microsoft.com/detail/9NC0RWKCTWNT">Tải từ Microsoft Store</a><a href="https://github.com/nguyenvanphuong8522/Snake-Window/releases/latest/download/Snake-Setup.exe">Tải bộ cài trực tiếp</a></div>
+  </section>
+</main>
+<footer><span>Iconda, VPStudio</span><nav><a href="/quyen-rieng-tu">Quyền riêng tư</a><a href="https://github.com/nguyenvanphuong8522/Snake-Window/releases">Các bản đã ra</a></nav></footer>
+</body>
+</html>

@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Iconda: a pet snake for your Windows desktop</title>
+<meta name="description" content="Iconda is a free Windows game: a pet snake crawls across your screen, climbs your windows, eats desktop icons, grows every day and meets other snakes in an online arena.">
+<link rel="canonical" href="https://ran.nvphuong.io.vn/en/">
+<link rel="alternate" hreflang="vi" href="https://ran.nvphuong.io.vn/">
+<link rel="alternate" hreflang="en" href="https://ran.nvphuong.io.vn/en/">
+<link rel="alternate" hreflang="x-default" href="https://ran.nvphuong.io.vn/en/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Iconda: a pet snake for your Windows desktop">
+<meta property="og:description" content="Iconda is a free Windows game: a pet snake crawls across your screen, climbs your windows, eats desktop icons, grows every day and meets other snakes in an online arena.">
+<meta property="og:url" content="https://ran.nvphuong.io.vn/en/">
+<meta property="og:image" content="https://ran.nvphuong.io.vn/hinh/iconda.jpg">
+<meta name="twitter:card" content="summary">
+<meta name="theme-color" content="#a9d9ee">
+<link rel="icon" href="/hinh/icon.png">
+<link rel="stylesheet" href="/trang.css">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":["VideoGame","SoftwareApplication"],"name":"Iconda","url":"https://ran.nvphuong.io.vn/en/","image":"https://ran.nvphuong.io.vn/hinh/iconda.jpg","description":"Iconda is a free Windows game: a pet snake crawls across your screen, climbs your windows, eats desktop icons, grows every day and meets other snakes in an online arena.","applicationCategory":"GameApplication","operatingSystem":"Windows 10, Windows 11","inLanguage":["vi","en"],"author":{"@type":"Organization","name":"VPStudio"},"offers":{"@type":"Offer","price":"0","priceCurrency":"USD","url":"https://apps.microsoft.com/detail/9NC0RWKCTWNT"}}</script>
+<script type="module" src="/trang.js"></script>
+</head>
+<body>
+<header class="desk">
+  <div class="top"><span class="brand"><img src="/hinh/icon.png" width="34" height="34" alt="">Iconda</span><span class="right"><button type="button" class="go" data-go="Let it crawl" data-stop="Hold the snake"></button><a href="/" hreflang="vi" lang="vi">Tiếng Việt</a></span></div>
+  <div class="window">
+    <div class="bar" aria-hidden="true"><span>Iconda</span><svg viewBox="0 0 126 38"><path d="M16 20h10M58 14h10v10H58zM100 14l10 10M110 14l-10 10"/></svg></div>
+    <div class="inside">
+      <h1>Keep a pet snake on your Windows desktop</h1>
+      <p>It crawls along the taskbar, climbs over your open windows and swallows the icons you feed it. You get on with your work, and it gets on with its life.</p>
+      <div class="get"><a class="button" href="https://apps.microsoft.com/detail/9NC0RWKCTWNT">Get it from Microsoft Store</a><span class="small">Free, for Windows 10 and 11</span></div>
+    </div>
+  </div>
+  <div class="prey" aria-hidden="true"></div>
+  <div class="taskbar" aria-hidden="true"><i style="--c:#3b8fe0"></i><i style="--c:#e9b63a"></i><i style="--c:#d9566f"></i><i style="--c:#3f9a63"></i></div>
+  <canvas class="snake" aria-hidden="true"></canvas>
+</header>
+<main>
+  <section>
+    <div class="wide habits">
+      <h2>A day in the life of a snake</h2>
+      <dl>
+        <div><dt>Hungry? It eats icons</dt><dd>Drag a desktop icon onto the snake and it swallows it whole. The icon is only hidden for a while and comes back once digested. Your file is never deleted or moved.</dd></div>
+        <div><dt>Climbs windows like trees</dt><dd>Browser, Word or an open folder: it climbs to the top and jumps to the next one. When you need to focus, put it to sleep or keep it on the desktop only.</dd></div>
+        <div><dt>Can be picked up and thrown</dt><dd>Is it in your way? Grab it with the mouse and toss it into another corner.</dd></div>
+        <div><dt>Grows up and sheds its skin</dt><dd>Your snake gets longer every day, with no upper limit. Every so often it sheds, and the old skin goes into your collection.</dd></div>
+      </dl>
+    </div>
+  </section>
+  <section class="skins">
+    <div class="wide">
+      <h2>Dress your snake</h2>
+      <p>Six patterns, in any color you can mix. Try one: the snake at the top of the page changes too.</p>
+      <div class="model" role="img" aria-label="The snake wearing the chosen pattern"></div>
+      <div class="choices" role="group" aria-label="Choose a pattern">
+        <button type="button" value="diamond" aria-pressed="true" style="--c:#74a33a">Diamonds</button>
+        <button type="button" value="net" aria-pressed="false" style="--c:#e39a32">Python</button>
+        <button type="button" value="bands" aria-pressed="false" style="--c:#cf4636">Bands</button>
+        <button type="button" value="stripes" aria-pressed="false" style="--c:#3f78d0">Stripes</button>
+        <button type="button" value="spots" aria-pressed="false" style="--c:#2fa39a">Spots</button>
+        <button type="button" value="plain" aria-pressed="false" style="--c:#8a5cc8">Plain</button>
+      </div>
+    </div>
+  </section>
+  <section class="arena">
+    <div class="wide">
+      <img src="/hinh/san-en.jpg" width="1120" height="700" loading="lazy" alt="The arena seen from above, with several colorful snakes circling each other and a scoreboard in the corner">
+      <div><h2>Take it into the arena</h2><p>The snake you raised enters at its real size and in its own colors, with up to 30 players at once. Run your head into someone else's body and you lose, leaving pellets for others to eat.</p><p>Pellets really do make your pet longer, and losing makes it a little shorter. The longest snake tops the ranking.</p></div>
+    </div>
+  </section>
+  <section>
+    <div class="ask">
+      <h2>Before you download</h2>
+      <details><summary>Do I lose a file when the snake eats its icon?</summary><p>No. The game only covers the icon on your screen for a while. It never deletes, moves, renames or opens your files.</p></details>
+      <details><summary>Does it cost anything?</summary><p>No. The game is free, with no ads and nothing for sale inside.</p></details>
+      <details><summary>Will it slow my PC down?</summary><p>The game is made to run while you do other things. When you want the PC all to yourself, put the snake to sleep or exit from the icon next to the clock.</p></details>
+      <details><summary>Do I need an account?</summary><p>Not to raise a snake. The arena and the ranking need an email sign-up and an internet connection. Other players never see your email.</p></details>
+      <details><summary>What does it run on?</summary><p>A 64-bit PC with Windows 10 or 11. There is no version for phones or Macs yet.</p></details>
+    </div>
+  </section>
+  <section class="last">
+    <h2>Let the snake out</h2>
+    <p>Download it, open it, and it starts crawling. Not for you? Uninstall it like any other app.</p>
+    <div class="get"><a class="button" href="https://apps.microsoft.com/detail/9NC0RWKCTWNT">Get it from Microsoft Store</a><a href="https://github.com/nguyenvanphuong8522/Snake-Window/releases/latest/download/Snake-Setup.exe">Download the installer directly</a></div>
+  </section>
+</main>
+<footer><span>Iconda, VPStudio</span><nav><a href="/privacy">Privacy</a><a href="https://github.com/nguyenvanphuong8522/Snake-Window/releases">All releases</a></nav></footer>
+</body>
+</html>

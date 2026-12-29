@@ -7,6 +7,7 @@
 | `schema.sql` | Bảng dữ liệu trong D1 |
 | `wrangler.toml` | Cấu hình khi đưa lên mạng |
 | `local.mjs` | Chạy thử trên máy, không cần tài khoản |
+| `trang/` | Trang giới thiệu Iconda (tiếng Việt ở `/`, tiếng Anh ở `/en/`), Cloudflare trả thẳng, không qua `worker.js` |
 | `test.mjs`, `arena.test.mjs` | Bài thử tự động |
 
 ## Chạy thử trên máy (cần Node 24)
