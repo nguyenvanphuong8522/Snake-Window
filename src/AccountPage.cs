@@ -31,9 +31,9 @@ sealed class AccountPage : Panel
         (_keeper, _home, _why, _then) = (keeper, home, why, then);
         BackColor = RankPage.Paper;
         ForeColor = RankPage.Ink;
-        _back = new BackArrow(_scene.Sky) { AccessibleName = "Quay lại" };
+        _back = new BackArrow(_scene.Sky) { AccessibleName = Tr("Quay lại", "Back") };
         _back.Click += (_, _) => home();
-        _tips.SetToolTip(_back, "Quay lại");
+        _tips.SetToolTip(_back, Tr("Quay lại", "Back"));
         _scene.Controls.Add(_back);
 
         Pill Add(Func<Task> click)
@@ -44,7 +44,7 @@ sealed class AccountPage : Panel
         }
         _toLogin = Add(() => Go(Step.Login));
         _toRegister = Add(() => Go(Step.Register));
-        (_toLogin.Text, _toRegister.Text) = ("Đăng nhập", "Đăng ký");
+        (_toLogin.Text, _toRegister.Text) = (Tr("Đăng nhập", "Sign in"), Tr("Đăng ký", "Sign up"));
         _main = Add(Main);
         _second = Add(() => _step == Step.Home ? Go(Step.Password) : Choose(true));
         _third = Add(() => Go(Step.Register));
@@ -53,7 +53,7 @@ sealed class AccountPage : Panel
         Label Write(ContentAlignment at) => new() { ForeColor = RankPage.Ink, UseMnemonic = false, TextAlign = at };
         (_head, _text, _note) = (Write(ContentAlignment.MiddleCenter), Write(ContentAlignment.TopCenter), Write(ContentAlignment.TopCenter));
         _text.ForeColor = RankPage.Faint;
-        _forgot = new LinkLabel { Text = "Quên mật khẩu?", TextAlign = ContentAlignment.MiddleCenter, LinkColor = RankPage.Leaf, ActiveLinkColor = RankPage.Ink, LinkBehavior = LinkBehavior.HoverUnderline };
+        _forgot = new LinkLabel { Text = Tr("Quên mật khẩu?", "Forgot password?"), TextAlign = ContentAlignment.MiddleCenter, LinkColor = RankPage.Leaf, ActiveLinkColor = RankPage.Ink, LinkBehavior = LinkBehavior.HoverUnderline };
         _forgot.LinkClicked += async (_, _) => await Go(Step.Forgot);
         void Set(Field field, string name, int most, bool secret = false)
         {
@@ -69,9 +69,9 @@ sealed class AccountPage : Panel
             };
         }
         Set(_user, "Email", 100);
-        Set(_code, "Mã 6 số trong thư", 6);
-        Set(_pass, "Mật khẩu", 100, true);
-        Set(_again, "Nhập lại mật khẩu", 100, true);
+        Set(_code, Tr("Mã 6 số trong thư", "6-digit code from the email"), 6);
+        Set(_pass, Tr("Mật khẩu", "Password"), 100, true);
+        Set(_again, Tr("Nhập lại mật khẩu", "Repeat password"), 100, true);
         Controls.AddRange([_scene, _toLogin, _toRegister, _head, _text, _user, _code, _pass, _again, _main, _forgot, _second, _third, _cancel, _note]);
         _user.Box.Text = keeper.User;
         Arrange(k);
@@ -157,41 +157,41 @@ sealed class AccountPage : Panel
     {
         var pet = _keeper.Chosen;
         _scene.Night = _keeper.Resting ? 1 : 0;
-        _scene.Show((float)Growth.Maturity(pet.State.Grown), pet.Paintjob, pet.State.Pattern, _keeper.Resting, _keeper.SignedIn ? Nick : _why ?? "Chưa đăng nhập");
+        _scene.Show((float)Growth.Maturity(pet.State.Grown), pet.Paintjob, pet.State.Pattern, _keeper.Resting, _keeper.SignedIn ? Nick : _why ?? Tr("Chưa đăng nhập", "Not signed in"));
 
         bool moving = _step == Step.Register && _keeper.SignedIn, outside = _step == Step.Login || _step == Step.Register && !moving, home = _step == Step.Home;
         _toLogin.Visible = _toRegister.Visible = outside;
         foreach (var (tab, on) in ((Pill, bool)[])[(_toLogin, _step == Step.Login), (_toRegister, _step == Step.Register)])
             (tab.Fill, tab.ForeColor) = on ? (RankPage.Mine, RankPage.Leaf) : (RankPage.Track, RankPage.Faint);
         foreach (var field in Order) field.Visible = Uses(field);
-        _pass.Hint = outside || moving ? "Mật khẩu" : "Mật khẩu mới";
+        _pass.Hint = outside || moving ? Tr("Mật khẩu", "Password") : Tr("Mật khẩu mới", "New password");
         _head.Visible = _cancel.Visible = !outside;
         _forgot.Visible = _step == Step.Login;
         _second.Visible = home || _step == Step.Choose;
         _third.Visible = home && Account.IsOld(_keeper.User);
         _head.Text = _step switch
         {
-            Step.Home => "Xin chào, " + Nick, Step.Password => "Đổi mật khẩu", Step.Choose => "Giữ con rắn nào?",
-            Step.Register => "Chuyển sang email", Step.Code => "Nhập mã", Step.Forgot => "Quên mật khẩu", _ => "Đặt mật khẩu mới",
+            Step.Home => Tr("Xin chào, ", "Hello, ") + Nick, Step.Password => Tr("Đổi mật khẩu", "Change password"), Step.Choose => Tr("Giữ con rắn nào?", "Which snake to keep?"),
+            Step.Register => Tr("Chuyển sang email", "Switch to email"), Step.Code => Tr("Nhập mã", "Enter the code"), Step.Forgot => Tr("Quên mật khẩu", "Forgot password"), _ => Tr("Đặt mật khẩu mới", "Set a new password"),
         };
         _text.Text = _step switch
         {
-            Step.Login => "Đăng nhập để nuôi tiếp con rắn của bạn.\nTài khoản cũ thì nhập tên đăng nhập.",
-            Step.Home => "Rắn tự lưu lên tài khoản khi đang chạy.\nSang máy khác chỉ cần đăng nhập là nuôi tiếp.",
-            Step.Choose => "Tài khoản và máy này đang có hai con khác nhau.",
-            Step.Code => $"Mã đã gửi tới {_joining?.User}.\nKhông thấy thì xem trong mục Thư rác.",
-            Step.Forgot => "Nhập email của tài khoản, mã để đặt\nmật khẩu mới sẽ được gửi tới đó.",
+            Step.Login => Tr("Đăng nhập để nuôi tiếp con rắn của bạn.\nTài khoản cũ thì nhập tên đăng nhập.", "Sign in to keep raising your snake.\nFor an old account, enter its user name."),
+            Step.Home => Tr("Rắn tự lưu lên tài khoản khi đang chạy.\nSang máy khác chỉ cần đăng nhập là nuôi tiếp.", "Your snake is saved to your account as it runs.\nSign in on another PC to carry on there."),
+            Step.Choose => Tr("Tài khoản và máy này đang có hai con khác nhau.", "Your account and this PC have different snakes."),
+            Step.Code => Tr($"Mã đã gửi tới {_joining?.User}.\nKhông thấy thì xem trong mục Thư rác.", $"We sent a code to {_joining?.User}.\nCan't find it? Check your spam folder."),
+            Step.Forgot => Tr("Nhập email của tài khoản, mã để đặt\nmật khẩu mới sẽ được gửi tới đó.", "Enter your account's email and we'll send\na code there to set a new password."),
             _ => "",
         };
         _text.Visible = _text.Text != "";
         _main.Text = _step switch
         {
-            Step.Login => "Đăng nhập", Step.Register => "Tiếp tục", Step.Home => "Lưu ngay", Step.Password => "Lưu", Step.Choose => $"Trong tài khoản: {_found?.Snake}",
-            Step.Code => "Xong", Step.Reset => "Đặt mật khẩu", _ => "Gửi mã",
+            Step.Login => Tr("Đăng nhập", "Sign in"), Step.Register => Tr("Tiếp tục", "Continue"), Step.Home => Tr("Lưu ngay", "Save now"), Step.Password => Tr("Lưu", "Save"), Step.Choose => Tr($"Trong tài khoản: {_found?.Snake}", $"In the account: {_found?.Snake}"),
+            Step.Code => Tr("Xong", "Done"), Step.Reset => Tr("Đặt mật khẩu", "Set password"), _ => Tr("Gửi mã", "Send code"),
         };
-        _second.Text = home ? "Đổi mật khẩu" : $"Trên máy này: {_keeper.Mine}";
-        _third.Text = "Chuyển sang email";
-        _cancel.Text = _step switch { Step.Home => "Đăng xuất", Step.Code or Step.Reset => "Đổi email", _ => "Huỷ" };
+        _second.Text = home ? Tr("Đổi mật khẩu", "Change password") : Tr($"Trên máy này: {_keeper.Mine}", $"On this PC: {_keeper.Mine}");
+        _third.Text = Tr("Chuyển sang email", "Switch to email");
+        _cancel.Text = _step switch { Step.Home => Tr("Đăng xuất", "Sign out"), Step.Code or Step.Reset => Tr("Đổi email", "Change email"), _ => Tr("Huỷ", "Cancel") };
         foreach (Control c in Controls) if (c is Pill or Field or LinkLabel) c.Enabled = !_busy;
         Place();
     }
@@ -210,13 +210,13 @@ sealed class AccountPage : Panel
         if (step == Step.Register && Account.IsOld(_user.Box.Text) || step == Step.Forgot && !Account.IsEmail(Account.Tidy(_user.Box.Text))) _user.Box.Text = "";
         _pass.Box.Text = _again.Box.Text = _code.Box.Text = "";
         Dress();
-        string saved = _keeper.SavedAt is { } at ? $"Đã lưu lúc {at:HH:mm}." : "Chưa lưu lần nào từ lúc mở máy.";
+        string saved = _keeper.SavedAt is { } at ? Tr($"Đã lưu lúc {at:HH:mm}.", $"Saved at {at:HH:mm}.") : Tr("Chưa lưu lần nào từ lúc mở máy.", "Not saved yet since the app started.");
         Say(step switch
         {
-            Step.Register => "Mã xác nhận sẽ được gửi tới email này.\nEmail không hiện cho người chơi khác.",
-            Step.Home => saved + (Account.IsOld(_keeper.User) ? "\nChưa có email, quên mật khẩu là không lấy lại được." : ""),
-            Step.Choose => "Con còn lại sẽ rời đi, nhưng vẫn được cất\ntrong một file cạnh trò chơi.",
-            Step.Reset => $"Mã đã gửi tới {Account.Tidy(_user.Box.Text)}.\nKhông thấy thì xem trong mục Thư rác.",
+            Step.Register => Tr("Mã xác nhận sẽ được gửi tới email này.\nEmail không hiện cho người chơi khác.", "We'll send a code to this email.\nOther players never see your email."),
+            Step.Home => saved + (Account.IsOld(_keeper.User) ? Tr("\nChưa có email, quên mật khẩu là không lấy lại được.", "\nNo email yet, so a lost password can't be reset.") : ""),
+            Step.Choose => Tr("Con còn lại sẽ rời đi, nhưng vẫn được cất\ntrong một file cạnh trò chơi.", "The other one will leave, but is kept\nin a file with the game's data."),
+            Step.Reset => Tr($"Mã đã gửi tới {Account.Tidy(_user.Box.Text)}.\nKhông thấy thì xem trong mục Thư rác.", $"We sent a code to {Account.Tidy(_user.Box.Text)}.\nCan't find it? Check your spam folder."),
             _ => "",
         });
         var first = Order.Where(Uses).ToArray();
@@ -228,9 +228,9 @@ sealed class AccountPage : Panel
     {
         Step.Login => Login(),
         Step.Register => Register(),
-        Step.Home => Do("Đang lưu…", _keeper.SaveOnline),
+        Step.Home => Do(Tr("Đang lưu…", "Saving…"), _keeper.SaveOnline),
         Step.Password => Change(),
-        Step.Code => Do("Đang tạo tài khoản…", () => _keeper.Register(_joining!.Value.User, _joining.Value.Proof, _code.Box.Text.Trim())),
+        Step.Code => Do(Tr("Đang tạo tài khoản…", "Creating your account…"), () => _keeper.Register(_joining!.Value.User, _joining.Value.Proof, _code.Box.Text.Trim())),
         Step.Forgot => Forgot(),
         Step.Reset => Reset(),
         _ => Choose(false),
@@ -238,7 +238,7 @@ sealed class AccountPage : Panel
 
     Task Cancel() => _busy ? Task.CompletedTask : _step switch
     {
-        Step.Home => Do("Đang đăng xuất…", _keeper.SignOut),
+        Step.Home => Do(Tr("Đang đăng xuất…", "Signing out…"), _keeper.SignOut),
         Step.Password => Go(Step.Home),
         Step.Register when _keeper.SignedIn => Go(Step.Home),
         Step.Code => Go(Step.Register),
@@ -254,16 +254,16 @@ sealed class AccountPage : Panel
         return flaw == null;
     }
 
-    static string? EmailFlaw(string user) => Account.IsEmail(user) ? null : "Địa chỉ email chưa đúng.";
-    string? PasswordFlaw => _pass.Box.Text.Length < Account.Shortest ? $"Mật khẩu cần ít nhất {Account.Shortest} ký tự."
-        : _pass.Box.Text != _again.Box.Text ? "Hai lần nhập mật khẩu chưa giống nhau." : null;
+    static string? EmailFlaw(string user) => Account.IsEmail(user) ? null : Tr("Địa chỉ email chưa đúng.", "That email address isn't right.");
+    string? PasswordFlaw => _pass.Box.Text.Length < Account.Shortest ? Tr($"Mật khẩu cần ít nhất {Account.Shortest} ký tự.", $"The password needs at least {Account.Shortest} characters.")
+        : _pass.Box.Text != _again.Box.Text ? Tr("Hai lần nhập mật khẩu chưa giống nhau.", "The two passwords don't match.") : null;
 
     /// <summary>Gửi mã trước; có mã đúng thì tài khoản mới được lập.</summary>
     async Task Register()
     {
         string user = Account.Tidy(_user.Box.Text), password = _pass.Box.Text;
         if (!Fine(EmailFlaw(user) ?? PasswordFlaw)) return;
-        await Do("Đang gửi mã…", async () =>
+        await Do(Tr("Đang gửi mã…", "Sending the code…"), async () =>
         {
             string proof = await Account.Proof(user, password);
             if ((await Account.SendCode(user, "new")).Code is { } code) return Cloud.Explain(code);
@@ -276,7 +276,7 @@ sealed class AccountPage : Panel
     {
         string user = Account.Tidy(_user.Box.Text), password = _pass.Box.Text;
         if (!Fine(Account.IsOld(user) ? null : EmailFlaw(user))) return;
-        await Do("Đang đăng nhập…", async () => await SignIn(user, await Account.Proof(user, password)));
+        await Do(Tr("Đang đăng nhập…", "Signing in…"), async () => await SignIn(user, await Account.Proof(user, password)));
     }
 
     async Task<string?> SignIn(string user, string proof)
@@ -292,27 +292,27 @@ sealed class AccountPage : Panel
     async Task Choose(bool keepMine)
     {
         if (_found is not var (user, proof, snake)) return;
-        await Do("Đang đăng nhập…", () => _keeper.Login(user, proof, snake, keepMine));
+        await Do(Tr("Đang đăng nhập…", "Signing in…"), () => _keeper.Login(user, proof, snake, keepMine));
     }
 
     async Task Change()
     {
         string password = _pass.Box.Text;
-        if (Fine(PasswordFlaw)) await Do("Đang đổi mật khẩu…", async () => await _keeper.ChangePassword(await Account.Proof(_keeper.User, password)), done: "Đã đổi mật khẩu.");
+        if (Fine(PasswordFlaw)) await Do(Tr("Đang đổi mật khẩu…", "Changing the password…"), async () => await _keeper.ChangePassword(await Account.Proof(_keeper.User, password)), done: Tr("Đã đổi mật khẩu.", "Password changed."));
     }
 
     async Task Forgot()
     {
         string user = Account.Tidy(_user.Box.Text);
-        if (!Fine(Account.IsOld(user) ? "Tài khoản dùng tên đăng nhập không có email nên không lấy lại được." : EmailFlaw(user))) return;
-        await Do("Đang gửi mã…", async () => (await Account.SendCode(user, "reset")).Code is { } code ? Cloud.Explain(code) : null, Step.Reset);
+        if (!Fine(Account.IsOld(user) ? Tr("Tài khoản dùng tên đăng nhập không có email nên không lấy lại được.", "Accounts with a user name have no email, so the password can't be reset.") : EmailFlaw(user))) return;
+        await Do(Tr("Đang gửi mã…", "Sending the code…"), async () => (await Account.SendCode(user, "reset")).Code is { } code ? Cloud.Explain(code) : null, Step.Reset);
     }
 
     async Task Reset()
     {
         string user = Account.Tidy(_user.Box.Text), password = _pass.Box.Text, digits = _code.Box.Text.Trim();
         if (!Fine(PasswordFlaw)) return;
-        await Do("Đang đặt mật khẩu…", async () =>
+        await Do(Tr("Đang đặt mật khẩu…", "Setting the password…"), async () =>
         {
             string proof = await Account.Proof(user, password);
             if ((await Account.Reset(user, digits, proof)).Code is { } code) return Cloud.Explain(code);

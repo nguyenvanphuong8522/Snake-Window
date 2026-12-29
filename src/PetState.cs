@@ -130,6 +130,9 @@ public sealed class Nest
     public string? User { get; set; }
     public string? Token { get; set; }
 
+    /// <summary>vi hoặc en. Bản lưu từ trước khi có tiếng Anh thì không ghi, tức là vẫn nói tiếng Việt.</summary>
+    public string Language { get; set; } = "vi";
+
     /// <summary>Đã được chỉ cách mở lại cửa sổ chính.</summary>
     public bool Introduced { get; set; }
 
@@ -168,7 +171,7 @@ public sealed class Nest
 #endif
         string from = FilePath;
         var nest = Read(from) ?? Read(from = BackupPath);
-        if (nest == null) return new Nest();
+        if (nest == null) return new Nest { Language = Foreign() ? "en" : "vi" };
 #if !TUNE // người làm game thì sửa thoải mái để thử
         var real = SnakePet.Seal.Recall();
         if (nest.Seal == null && real == null || nest.Genuine) return nest;
@@ -212,7 +215,7 @@ public sealed class Nest
     /// <summary>Cất một con không nuôi nữa vào file riêng; đổi tên file đó thành save.json là nuôi lại được.</summary>
     internal static void PutAway(SavedSnake snake, PetState? whole = null)
     {
-        var nest = new Nest { Snakes = [whole ?? snake.ToState()], RankName = snake.RankName };
+        var nest = new Nest { Snakes = [whole ?? snake.ToState()], RankName = snake.RankName, Language = Tr("vi", "en") };
         nest.Seal = SnakePet.Seal.Of(nest.Snakes);
         try { File.WriteAllText(Path.Combine(Folder, $"save.{DateTime.Now:yyyyMMdd-HHmmss}.json"), JsonSerializer.Serialize(nest)); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
@@ -256,7 +259,7 @@ public static class Growth
 
     /// <summary>Chiều dài cho người chơi đọc.</summary>
     public static string Metres(double hours) => Written(LengthAt(hours));
-    public static string Written(double metres) => metres.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture).Replace('.', ',') + " m";
+    public static string Written(double metres) => metres.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture).Replace('.', English ? '.' : ',') + " m";
 
     public static float SizeAt(double hours) => (float)LengthAt(hours);
     /// <summary>Dài thêm mấy mét thì lột da một lần.</summary>

@@ -6,7 +6,7 @@
 //
 //   GET  /arena                                      vào đấu trường, qua WebSocket; xem arena.js
 //   GET  /arena/count                                đang có mấy người trong đấu trường
-//   GET  /quyen-rieng-tu                             trang quyền riêng tư; chưa đặt CONTACT trong wrangler.toml thì chưa có
+//   GET  /quyen-rieng-tu                             trang quyền riêng tư, tiếng Anh ở /privacy; chưa đặt CONTACT (xem wrangler.toml) thì chưa có
 //
 //   POST /account/code     {user, what}               gửi mã 6 số tới email; what là new (đăng ký) hoặc reset (quên mật khẩu)
 //   POST /account/new      {user, proof, save, code, from?}  đăng ký, nhận thẻ đăng nhập (token); from {user, token} là tài khoản cũ được thay thế
@@ -44,7 +44,7 @@ export default {
     try {
       const { pathname } = new URL(request.url), way = `${request.method} ${pathname}`;
       const account = request.method === 'POST' && pathname.startsWith('/account/') && Object.hasOwn(accounts, pathname.slice(9)) && accounts[pathname.slice(9)];
-      if (way === 'GET /quyen-rieng-tu' && env.CONTACT) return new Response(privacy(env.CONTACT), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=3600' } });
+      if (['GET /quyen-rieng-tu', 'GET /privacy'].includes(way) && env.CONTACT) return new Response(privacy(env.CONTACT, way === 'GET /privacy'), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=3600' } });
       if (!account && !['GET /arena', 'GET /arena/count', 'POST /arena/pull', 'GET /top', 'POST /score', 'POST /leave'].includes(way)) return reply({ error: 'not_found' }, 404);
       if (env.LIMIT) { // địa chỉ mạng chỉ dùng để đếm lượt gọi, không lưu lại
         const { success } = await env.LIMIT.limit({ key: request.headers.get('cf-connecting-ip') ?? '' });
@@ -232,12 +232,12 @@ async function score(db, id, body) {
 const NAME = /^[a-z0-9_]{3,20}$/, SECRET = /^[0-9a-f]{64}$/, bad = () => reply({ error: 'bad_request' }, 400), out = () => reply({ error: 'signed_out' }, 401);
 
 const accounts = {
-  async code(db, { user, what }, now, env, net) {
+  async code(db, { user, what, lang }, now, env, net) {
     if (what !== 'new' && what !== 'reset' || !isEmail(user)) return bad();
     const known = await db.prepare('SELECT 1 AS yes FROM accounts WHERE user = ?').bind(user).first();
     if (what === 'new' && known) return reply({ error: 'taken' }, 409);
     if (what === 'reset' && !known) return reply({ error: 'no_account' }, 404);
-    return await sendCode(db, env, net, user, what, now);
+    return await sendCode(db, env, net, user, what, now, lang === 'en');
   },
 
   async new(db, { user, proof, save: raw, code, from }, now) {
@@ -316,7 +316,7 @@ const accounts = {
 };
 
 /** Gửi mã 6 số. Đếm lượt trước khi gửi, để không ai dùng máy chủ này làm chỗ dội thư. */
-async function sendCode(db, env, net, email, what, now) {
+async function sendCode(db, env, net, email, what, now, english) {
   if (!env.MAIL && !env.RESEND_KEY) return reply({ error: 'mail_off' }, 503);
   const day = Math.floor(now / 86400);
   const spend = (who, most, gap) => db.prepare(`INSERT INTO mails (who, day, count, last) VALUES (?1, ?2, 1, ?3)
@@ -331,13 +331,23 @@ async function sendCode(db, env, net, email, what, now) {
     ON CONFLICT (user) DO UPDATE SET what = ?2, code = ?3, sent = ?4, tries = 0`)
     .bind(email, what, await hash(`${email}/${what}/${code}`), now).run();
 
-  const why = what === 'new' ? 'tạo tài khoản' : 'đặt mật khẩu mới';
   const good = await (env.MAIL ?? resend)({
-    from: env.MAIL_FROM, to: [email], subject: `${code} là mã Nuôi rắn của bạn`,
-    text: `Mã của bạn là ${code}\n\nDùng mã này để ${why} trong trò chơi Nuôi rắn. Mã có hiệu lực trong 15 phút.\n\nNếu không phải bạn yêu cầu thì cứ bỏ qua thư này, và đừng đưa mã cho ai.`,
-    html: `<div style="font-family:Segoe UI,Arial,sans-serif;color:#263026;max-width:420px;margin:auto;padding:24px"><p>Dùng mã này để ${why} trong trò chơi <b>Nuôi rắn</b>:</p><p style="font-size:32px;letter-spacing:6px;font-weight:600;background:#def0d6;border-radius:12px;padding:16px;text-align:center">${code}</p><p>Mã có hiệu lực trong 15 phút.</p><p style="color:#707a6e;font-size:13px">Nếu không phải bạn yêu cầu thì cứ bỏ qua thư này, và đừng đưa mã cho ai.</p></div>`,
+    to: [email], ...letter(code, what, english, env.MAIL_FROM),
   }, env);
   return good ? reply({ done: true }) : reply({ error: 'mail_failed' }, 502);
+}
+
+/** Nội dung thư. App từ bản 1.30 mới nói mình dùng tiếng gì; không nói thì là tiếng Việt. */
+function letter(code, what, english, from) {
+  const fresh = what === 'new';
+  const [game, subject, use, life, warn] = english
+    ? ['Iconda', `${code} is your Iconda code`, `Use this code to ${fresh ? 'create your account' : 'set a new password'} in`, 'The code works for 15 minutes.', "If you didn't ask for this, just ignore this email, and don't give the code to anyone."]
+    : ['Nuôi rắn', `${code} là mã Nuôi rắn của bạn`, `Dùng mã này để ${fresh ? 'tạo tài khoản' : 'đặt mật khẩu mới'} trong trò chơi`, 'Mã có hiệu lực trong 15 phút.', 'Nếu không phải bạn yêu cầu thì cứ bỏ qua thư này, và đừng đưa mã cho ai.'];
+  return {
+    from: english ? from.replace(/^[^<]*</, 'Iconda <') : from, subject,
+    text: `${english ? 'Your code is' : 'Mã của bạn là'} ${code}\n\n${use} ${game}. ${life}\n\n${warn}`,
+    html: `<div style="font-family:Segoe UI,Arial,sans-serif;color:#263026;max-width:420px;margin:auto;padding:24px"><p>${use} <b>${game}</b>:</p><p style="font-size:32px;letter-spacing:6px;font-weight:600;background:#def0d6;border-radius:12px;padding:16px;text-align:center">${code}</p><p>${life}</p><p style="color:#707a6e;font-size:13px">${warn}</p></div>`,
+  };
 }
 
 /** Thử một mã, trả về mã lỗi. Lượt thử được tính ngay trong lệnh đọc nên gõ dồn dập cũng không quá số lần cho phép. */

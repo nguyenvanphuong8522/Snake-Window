@@ -24,7 +24,7 @@ sealed unsafe class HuskWindow : Form
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.Manual;
-        Text = "Da rắn";
+        Text = Tr("Da rắn", "Snake skin");
         Cursor = Cursors.Hand;
         _clock.Tick += (_, _) => Tick();
         _box = SnakePainter.Bounds(husk);

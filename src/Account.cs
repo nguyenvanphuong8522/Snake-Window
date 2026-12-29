@@ -24,7 +24,7 @@ sealed record SavedSnake(double Hours, int Meals, double Bonus, int? Color, stri
     public bool Same(SavedSnake other) => Meals == other.Meals && Math.Abs(Hours - other.Hours) < 0.1;
     /// <summary>Mới nở, bỏ đi cũng không tiếc.</summary>
     public bool Fresh => Hours < 0.2 && Meals == 0;
-    public override string ToString() => $"{RankPage.Age(Hours)}, {Meals} bữa";
+    public override string ToString() => $"{RankPage.Age(Hours)}, {RankPage.Eaten(Meals)}";
 }
 
 /// <summary>
@@ -60,7 +60,7 @@ static partial class Account
     public static Task<(Reply? Answer, string? Code)> Logout(string user, string token) => Ask("logout", new { user, token });
 
     /// <summary>Xin mã qua email: what là new để đăng ký, reset để đặt mật khẩu mới.</summary>
-    public static Task<(Reply? Answer, string? Code)> SendCode(string user, string what) => Ask("code", new { user, what });
+    public static Task<(Reply? Answer, string? Code)> SendCode(string user, string what) => Ask("code", new { user, what, lang = Tr("vi", "en") });
     public static Task<(Reply? Answer, string? Code)> Reset(string user, string code, string proof) => Ask("reset", new { user, code, proof });
 
     static Task<(Reply? Answer, string? Code)> Ask(string what, object body) => Cloud.Ask<Reply>(HttpMethod.Post, "/account/" + what, body);

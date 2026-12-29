@@ -555,7 +555,7 @@ sealed class ArenaClient(string key, int? color, Pattern pattern, Task first) : 
                     if (!_mine.Empty) _mine.Cut(_end, 300);
                     Died?.Invoke();
                 }
-                News?.Invoke(by == null ? $"{f.Name} đâm đầu nhau" : by.Id == _id ? $"Bạn hạ được {f.Name}" : f.Id == _id ? $"Bạn đâm vào {by.Name}" : $"{by.Name} hạ {f.Name}", by?.Id == _id || f.Id == _id);
+                News?.Invoke(by == null ? Tr($"{f.Name} đâm đầu nhau", $"{f.Name} hit head-on") : by.Id == _id ? Tr($"Bạn hạ được {f.Name}", $"You beat {f.Name}") : f.Id == _id ? Tr($"Bạn đâm vào {by.Name}", $"You ran into {by.Name}") : Tr($"{by.Name} hạ {f.Name}", $"{by.Name} beat {f.Name}"), by?.Id == _id || f.Id == _id);
                 break;
             }
             case "away" when Fighters.TryGetValue(Id(), out var f):

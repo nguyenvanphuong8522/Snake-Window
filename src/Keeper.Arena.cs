@@ -12,7 +12,7 @@ sealed partial class Keeper
     {
         if (Locked) { ShowPanel(); return; }
         if (_arena != null) { BringUp(_arena); return; }
-        if (!SignedIn) { ShowAccount("Đăng nhập để vào đấu trường", ShowArena); return; }
+        if (!SignedIn) { ShowAccount(Tr("Đăng nhập để vào đấu trường", "Sign in to enter the arena"), ShowArena); return; }
         if (!Ranked) { ShowRanking(true); return; } // máy chủ lấy biệt danh và cỡ rắn từ bảng xếp hạng
         _arena = new ArenaWindow(EnterArena, _icon);
         _arena.FormClosed += (_, _) =>

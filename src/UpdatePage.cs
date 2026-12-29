@@ -21,23 +21,23 @@ sealed class UpdatePage : Panel
         DoubleBuffered = true;
         BackColor = RankPage.Paper;
         ForeColor = RankPage.Ink;
-        _head = new Label { Text = $"Có bản mới {latest}", ForeColor = RankPage.Ink, TextAlign = ContentAlignment.MiddleCenter };
+        _head = new Label { Text = Tr($"Có bản mới {latest}", $"Version {latest} is here"), ForeColor = RankPage.Ink, TextAlign = ContentAlignment.MiddleCenter };
         _text = new Label { ForeColor = RankPage.Faint, TextAlign = ContentAlignment.TopCenter };
         _again.Tick += async (_, _) => await Go();
-        _go = new Pill { Text = "Cập nhật ngay", Fill = RankPage.Leaf, ForeColor = Color.White };
+        _go = new Pill { Text = Tr("Cập nhật ngay", "Update now"), Fill = RankPage.Leaf, ForeColor = Color.White };
         _go.Click += async (_, _) => await Go();
-        _web = new Pill { Text = "Tải bằng trình duyệt", Fill = RankPage.Track, ForeColor = RankPage.Ink, Visible = false };
+        _web = new Pill { Text = Tr("Tải bằng trình duyệt", "Download in browser"), Fill = RankPage.Track, ForeColor = RankPage.Ink, Visible = false };
         _web.Click += (_, _) =>
         {
             _again.Stop();
-            Say(Release.Browse() ? "Tải xong thì chạy Snake-Setup.exe để cập nhật." : "Không mở được trình duyệt.");
+            Say(Release.Browse() ? Tr("Tải xong thì chạy Snake-Setup.exe để cập nhật.", "When it's downloaded, run Snake-Setup.exe to update.") : Tr("Không mở được trình duyệt.", "Couldn't open the browser."));
         };
-        _quit = new Pill { Text = "Thoát", Fill = RankPage.Track, ForeColor = RankPage.Ink };
+        _quit = new Pill { Text = Tr("Thoát", "Exit"), Fill = RankPage.Track, ForeColor = RankPage.Ink };
         _quit.Click += (_, _) => BeginInvoke(_keeper.Quit);
         Controls.AddRange([_scene, _head, _text, _go, _web, _quit]);
         Arrange(k);
         var pet = keeper.Chosen;
-        _scene.Show((float)Growth.Maturity(pet.State.Grown), pet.Paintjob, pet.State.Pattern, keeper.Resting, "Đợi bản mới");
+        _scene.Show((float)Growth.Maturity(pet.State.Grown), pet.Paintjob, pet.State.Pattern, keeper.Resting, Tr("Đợi bản mới", "Waiting for the update"));
     }
 
     /// <summary>Tự bắt đầu cập nhật; lần trước đã tự cài mà không được thì để người chơi bấm.</summary>
@@ -45,7 +45,7 @@ sealed class UpdatePage : Panel
     {
         if (!Release.Tried(_latest)) { _ = Go(); return; }
         _web.Visible = true;
-        Say("Lần trước chưa cài được bản mới.\nBạn thử lại, hoặc tải về rồi tự chạy.", true);
+        Say(Tr("Lần trước chưa cài được bản mới.\nBạn thử lại, hoặc tải về rồi tự chạy.", "The last update didn't install.\nTry again, or download it and run it yourself."), true);
     }
 
     public void Arrange(float k)
@@ -81,14 +81,14 @@ sealed class UpdatePage : Panel
         if (_busy) return;
         _busy = true;
         _again.Stop();
-        _go.Text = "Đang tải…";
+        _go.Text = Tr("Đang tải…", "Downloading…");
         _go.Enabled = _web.Visible = false;
-        Say("Đang tải bản mới, xong thì tự cài.\nRắn của bạn vẫn giữ nguyên.");
+        Say(Tr("Đang tải bản mới, xong thì tự cài.\nRắn của bạn vẫn giữ nguyên.", "Downloading the new version, then installing it.\nYour snake stays just as it is."));
         var progress = new Progress<float>(part =>
         {
             if (!_busy) return;
             _done = part;
-            _go.Text = $"Đang tải {part * 100:0}%";
+            _go.Text = Tr($"Đang tải {part * 100:0}%", $"Downloading {part * 100:0}%");
             Invalidate(_bar);
         });
         var (file, error) = await Release.Fetch(_latest, progress);
@@ -96,8 +96,8 @@ sealed class UpdatePage : Panel
         if (file != null)
         {
             Release.Remember(_latest);
-            Say("Đang cài. Rắn sẽ tự đóng rồi mở lại.");
-            _go.Text = "Đang cài…";
+            Say(Tr("Đang cài. Rắn sẽ tự đóng rồi mở lại.", "Installing. The snake will close and open again."));
+            _go.Text = Tr("Đang cài…", "Installing…");
             await Release.Install(file); // cài được thì chương trình này đã bị đóng, không tới dòng dưới
             if (IsDisposed) return;
             error = Release.Trouble.Install;
@@ -105,9 +105,9 @@ sealed class UpdatePage : Panel
         (_busy, _done) = (false, -1);
         Invalidate(_bar);
         if (error == Release.Trouble.Missing) { Release.Forget(); _keeper.Unlock(); return; } // lỗi của bản mới, không bắt người chơi chịu
-        _go.Text = "Thử lại";
+        _go.Text = Tr("Thử lại", "Try again");
         _go.Enabled = _web.Visible = true;
-        Say(error == Release.Trouble.Install ? "Chưa cài được bản mới.\nBạn thử lại, hoặc tải về rồi tự chạy." : "Chưa tải được bản mới, bạn xem lại mạng nhé.\nLát nữa app tự thử lại.", true);
+        Say(error == Release.Trouble.Install ? Tr("Chưa cài được bản mới.\nBạn thử lại, hoặc tải về rồi tự chạy.", "The new version didn't install.\nTry again, or download it and run it yourself.") : Tr("Chưa tải được bản mới, bạn xem lại mạng nhé.\nLát nữa app tự thử lại.", "Couldn't download the update. Check your connection.\nThe app will try again shortly."), true);
         if (error == Release.Trouble.Network) _again.Start();
     }
 

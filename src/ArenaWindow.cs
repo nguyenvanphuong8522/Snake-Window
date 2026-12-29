@@ -43,7 +43,7 @@ sealed class ArenaWindow : Form
     {
         _enter = enter;
         _ = ArenaShaders.Compiled;
-        Text = "Đấu trường · Nuôi rắn";
+        Text = Tr("Đấu trường · Nuôi rắn", "Arena · Iconda");
 #if TUNE
         if (Twin.Second) Text += " · App 2";
 #endif
@@ -375,7 +375,7 @@ sealed class ArenaWindow : Form
         var me = _client.Me;
         if (_client.State is ArenaClient.Stage.Playing or ArenaClient.Stage.Lost)
         {
-            var board = Print($"bảng {_client.Version}", Board);
+            var board = Print($"bảng {_client.Version} {English}", Board);
             painter.Picture(board, w - board.Width - (int)(14 * k), (int)(14 * k));
             Map(painter, w, h);
             float y = 14 * k;
@@ -388,13 +388,13 @@ sealed class ArenaWindow : Form
 
         if (_client.State == ArenaClient.Stage.Over)
         {
-            Note(painter, w, h, "Đã rời sân", Reason(_client.Why), true);
+            Note(painter, w, h, Tr("Đã rời sân", "You left the arena"), Reason(_client.Why), true);
             var at = Again;
             bool on = at.Contains(PointToClient(Cursor.Position));
-            painter.Picture(Print($"nút {on} {_pressed}", () => Button(at.Size, on ? _pressed ? 0.14f : -0.14f : 0)), at.X, at.Y);
+            painter.Picture(Print($"nút {on} {_pressed} {English}", () => Button(at.Size, on ? _pressed ? 0.14f : -0.14f : 0)), at.X, at.Y);
         }
-        else if (_client.State == ArenaClient.Stage.Lost) Note(painter, w, h, "Mất kết nối", "Đang nối lại…");
-        else if (_client.State == ArenaClient.Stage.Joining) { if (_sinceEnter > 0.6f) Note(painter, w, h, "Đang vào sân…", "Rắn của bạn vào đúng cỡ đang nuôi."); }
+        else if (_client.State == ArenaClient.Stage.Lost) Note(painter, w, h, Tr("Mất kết nối", "Connection lost"), Tr("Đang nối lại…", "Reconnecting…"));
+        else if (_client.State == ArenaClient.Stage.Joining) { if (_sinceEnter > 0.6f) Note(painter, w, h, Tr("Đang vào sân…", "Entering the arena…"), Tr("Rắn của bạn vào đúng cỡ đang nuôi.", "Your snake enters at the size you raised it to.")); }
         else if (me is { Alive: true })
         {
             float wide = 190 * k, half = 4.5f * k, x = (w - wide) / 2 + half, y = h - 30 * k + half, end = wide - 2 * half;
@@ -402,27 +402,28 @@ sealed class ArenaWindow : Form
             _shapes.Add(new(new(x, y), new(x + end, y), half + 3 * k, half + 3 * k, false, Sheet));
             _shapes.Add(new(new(x, y), new(x + end * Math.Clamp(_client.Power, 0, 1), y), half, half, false, _client.Dashing ? Sun : Leaf));
             painter.Shapes(_shapes);
-            if (_client.Known) Say(painter, $"Dài {Growth.Metres(_client.Grown)}", _strong, Color.FromArgb(36, 110, 58), (w + wide) / 2 + 16 * k, h - 38 * k, 1);
-            if (_sinceEnter < 12) Say(painter, "Trỏ chuột để lái, giữ chuột để lao nhanh. Đâm đầu vào rắn khác là chết, ăn hạt nó để lại thì dài ra. F11: toàn màn hình.", _text, Ink, w / 2f, h - 62 * k, 1, true);
-            else if (_client.Fighters.Values.Count(f => f.Alive) == 1) Say(painter, "Sân đang vắng, chỉ có mình bạn.", _text, Faint, w / 2f, h - 62 * k, 1, true);
+            if (_client.Known) Say(painter, Tr($"Dài {Growth.Metres(_client.Grown)}", $"{Growth.Metres(_client.Grown)} long"), _strong, Color.FromArgb(36, 110, 58), (w + wide) / 2 + 16 * k, h - 38 * k, 1);
+            if (_sinceEnter < 12) Say(painter, Tr("Trỏ chuột để lái, giữ chuột để lao nhanh. Đâm đầu vào rắn khác là chết, ăn hạt nó để lại thì dài ra. F11: toàn màn hình.", "Point to steer, hold the mouse to dash. Run into another snake and you die, eat pellets to grow. F11: full screen."), _text, Ink, w / 2f, h - 62 * k, 1, true);
+            else if (_client.Fighters.Values.Count(f => f.Alive) == 1) Say(painter, Tr("Sân đang vắng, chỉ có mình bạn.", "The arena is empty, it's just you."), _text, Faint, w / 2f, h - 62 * k, 1, true);
         }
         else if (_sinceDeath > 0.7f || _client.KilledBy == null)
         {
-            string title = _client.KilledBy is { } name ? $"Bạn đâm vào {name}" : _sinceDeath < 60 ? "Hai con đâm đầu nhau" : "Chờ hồi sinh";
-            string back = $"Hồi sinh sau {Math.Max(1, (int)MathF.Ceiling(_client.Wait))} giây";
+            string title = _client.KilledBy is { } name ? Tr($"Bạn đâm vào {name}", $"You ran into {name}") : _sinceDeath < 60 ? Tr("Hai con đâm đầu nhau", "Head-on crash") : Tr("Chờ hồi sinh", "Waiting to come back");
+            int wait = Math.Max(1, (int)MathF.Ceiling(_client.Wait));
+            string back = Tr($"Hồi sinh sau {wait} giây", $"Back in {Some(wait, "second")}");
             bool thin = _client.KilledBy != null || _sinceDeath < 60;
-            Note(painter, w, h, title, thin && Growth.Metres(_client.GrownBefore) != Growth.Metres(_client.Grown) && _client.Grown < _client.GrownBefore ? $"Bé đi, từ {Growth.Metres(_client.GrownBefore)} còn {Growth.Metres(_client.Grown)}  ·  {back}" : back, false, 0.18f);
+            Note(painter, w, h, title, thin && Growth.Metres(_client.GrownBefore) != Growth.Metres(_client.Grown) && _client.Grown < _client.GrownBefore ? Tr("Bé đi, từ ", "Shrank from ") + Growth.Metres(_client.GrownBefore) + Tr(" còn ", " to ") + Growth.Metres(_client.Grown) + "  ·  " + back : back, false, 0.18f);
         }
     }
 
     static string Reason(string? why) => why switch
     {
-        "join" => "Bạn đăng nhập và tham gia bảng xếp hạng trước đã nhé.",
-        "full" => "Sân đang đủ 30 người. Lát nữa bạn thử lại nhé.",
-        "elsewhere" => "Rắn của bạn vừa vào sân ở máy khác.",
-        "idle" => "Bạn không cử động mấy phút rồi nên được mời ra nghỉ.",
-        "quota" => "Hôm nay sân đã hết lượt. 7 giờ sáng mai mở lại.",
-        "version" => "Bản này đã cũ. Bạn tải bản mới rồi vào lại nhé.",
+        "join" => Tr("Bạn đăng nhập và tham gia bảng xếp hạng trước đã nhé.", "Please sign in and join the ranking first."),
+        "full" => Tr("Sân đang đủ 30 người. Lát nữa bạn thử lại nhé.", "The arena is full with 30 players. Please try again later."),
+        "elsewhere" => Tr("Rắn của bạn vừa vào sân ở máy khác.", "Your snake just entered the arena on another PC."),
+        "idle" => Tr("Bạn không cử động mấy phút rồi nên được mời ra nghỉ.", "You didn't move for a few minutes, so you were let out to rest."),
+        "quota" => Tr("Hôm nay sân đã hết lượt. 7 giờ sáng mai mở lại.", $"The arena has used up today's quota. It reopens at {DateTime.UtcNow.Date.AddDays(1).ToLocalTime():HH:mm}."),
+        "version" => Tr("Bản này đã cũ. Bạn tải bản mới rồi vào lại nhé.", "This version is too old. Please update and come back."),
         _ => Cloud.Explain(why ?? "offline").Replace('\n', ' '),
     };
 
@@ -450,7 +451,7 @@ sealed class ArenaWindow : Form
     {
         Pill.FillRound(g, new RectangleF(0.5f, 0.5f, size.Width - 1.5f, size.Height - 1.5f), size.Height / 2f - 1, MainWindow.Mix(Leaf, dark > 0 ? Color.Black : Color.White, Math.Abs(dark)));
         using var middle = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-        g.DrawString("Vào lại", _strong, Brushes.White, new RectangleF(0, 0, size.Width, size.Height), middle);
+        g.DrawString(Tr("Vào lại", "Rejoin"), _strong, Brushes.White, new RectangleF(0, 0, size.Width, size.Height), middle);
     });
 
     void Say(ArenaPainter painter, string text, Font font, Color color, float x, float y, float alpha, bool middle = false)
@@ -485,8 +486,8 @@ sealed class ArenaWindow : Form
         using var mine = new SolidBrush(Color.FromArgb(36, 110, 58));
         using var right = new StringFormat { Alignment = StringAlignment.Far };
         using var cut = new StringFormat(StringFormatFlags.NoWrap) { Trimming = StringTrimming.EllipsisCharacter };
-        g.DrawString("Số lần hạ", _small, faint, 10 * k, 9 * k);
-        g.DrawString($"{all.Count} người", _small, faint, new PointF(image.Width - 10 * k, 9 * k), right);
+        g.DrawString(Tr("Số lần hạ", "Kills"), _small, faint, 10 * k, 9 * k);
+        g.DrawString(Tr($"{all.Count} người", Some(all.Count, "player")), _small, faint, new PointF(image.Width - 10 * k, 9 * k), right);
         for (int i = 0; i < shown.Count; i++)
         {
             var f = shown[i];
@@ -531,7 +532,7 @@ sealed class ArenaWindow : Form
     {
         if (_painter != null || _retry <= 0) return; // card màn hình tự lo cả cửa sổ
         e.Graphics.Clear(BackColor);
-        TextRenderer.DrawText(e.Graphics, "Máy này chưa mở được Direct3D 11 nên không vẽ được sân.\nBạn thử cập nhật Windows và trình điều khiển card màn hình nhé.", _text, ClientRectangle, Ink,
+        TextRenderer.DrawText(e.Graphics, Tr("Máy này chưa mở được Direct3D 11 nên không vẽ được sân.\nBạn thử cập nhật Windows và trình điều khiển card màn hình nhé.", "This PC can't start Direct3D 11, so the arena can't be drawn.\nPlease try updating Windows and your graphics driver."), _text, ClientRectangle, Ink,
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak);
     }
 

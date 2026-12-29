@@ -37,6 +37,7 @@ sealed partial class Keeper : ApplicationContext
     readonly AutoResetEvent _wake = new(false);
     ColorWindow? _colors;
     MainWindow? _panel;
+    readonly ToolStripItem _open, _exit;
 
     volatile bool _running = true, _idle, _hidden, _asleep;
     int _pending;
@@ -49,9 +50,10 @@ sealed partial class Keeper : ApplicationContext
 
     public Keeper()
     {
+        English = _nest.Language == "en";
         _front = new Front(Climb);
         DesktopIcons.ShowAll(); // lần trước bị tắt ngang lúc đang no thì icon vẫn còn bị giấu
-        var open = _menu.Items.Add("Mở " + MainWindow.AppName, null, (_, _) => ShowPanel());
+        var open = _open = _menu.Items.Add(Tr("Mở ", "Open ") + MainWindow.AppName, null, (_, _) => ShowPanel());
         open.Font = new Font(open.Font, FontStyle.Bold);
 #if TUNE
         if (!Twin.Second)
@@ -61,7 +63,7 @@ sealed partial class Keeper : ApplicationContext
             _menu.Items.Add("Bảng chỉnh số của máy chủ", null, (_, _) => ShowTuner(true));
         }
 #endif
-        _menu.Items.Add("Thoát", null, (_, _) => Quit());
+        _exit = _menu.Items.Add(Tr("Thoát", "Exit"), null, (_, _) => Quit());
 
         _icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!)!;
         _tray = new NotifyIcon { Icon = _icon, Text = MainWindow.Caption, ContextMenuStrip = _menu, Visible = true };
@@ -201,7 +203,7 @@ sealed partial class Keeper : ApplicationContext
         Save();
         _panel?.Reload();
         if (pet.State.Skins.Count == 1)
-            _tray.ShowBalloonTip(8000, MainWindow.AppName, "Rắn đang lột da lần đầu. Bấm vào lớp da cũ để cất đi, xem lại ở nút \"Da đã lột\" trong cửa sổ chính.", ToolTipIcon.None);
+            _tray.ShowBalloonTip(8000, MainWindow.AppName, Tr("Rắn đang lột da lần đầu. Bấm vào lớp da cũ để cất đi, xem lại ở nút \"Da đã lột\" trong cửa sổ chính.", "Your snake is shedding for the first time. Click the old skin to put it away; find it again under \"Old skins\" in the main window."), ToolTipIcon.None);
     }
 
     /// <summary>Bao nhiêu giây rồi không ai chạm chuột hay bàn phím.</summary>
@@ -386,6 +388,21 @@ sealed partial class Keeper : ApplicationContext
         _panel.AskForNews();
     }
 
+    /// <summary>Đổi tiếng Việt, tiếng Anh. Cửa sổ chính được dựng lại tại chỗ, vì chữ nằm khắp nơi trong đó.</summary>
+    public void SwitchTongue()
+    {
+        if (Locked || _panel is not { } old) return;
+        English = !English;
+        _nest.Language = Tr("vi", "en");
+        Save();
+        (_open.Text, _exit.Text, _tray.Text) = (Tr("Mở ", "Open ") + MainWindow.AppName, Tr("Thoát", "Exit"), MainWindow.Caption);
+        _colors?.Close();
+        _panel = new MainWindow(this, _icon) { StartPosition = FormStartPosition.Manual, Location = old.Location };
+        _front.Watch(_panel);
+        BringUp(_panel);
+        old.BeginInvoke(old.Dispose); // đang ở trong lúc nút của nó được bấm, nên để xong đã
+    }
+
     /// <summary>
     /// Hiện cửa sổ lên trước mặt. Phải hiện rồi mới bung: đang thu nhỏ mà bị đóng từ taskbar thì cửa sổ ẩn đi trong lúc thu nhỏ,
     /// bung lúc còn ẩn thì nó nằm lại ở chỗ Windows cất cửa sổ thu nhỏ, tít ngoài màn hình.
@@ -461,7 +478,7 @@ sealed partial class Keeper : ApplicationContext
         Save();
         if (!Ranked) return (true, null);
         var board = await SendScore(false); // không gửi được thì lần gửi điểm sau mang theo tên mới
-        return (true, board.Error == null ? null : "Đã đổi tên ở máy này.\nChưa nối được bảng xếp hạng, lát nữa sẽ đổi theo.");
+        return (true, board.Error == null ? null : Tr("Đã đổi tên ở máy này.\nChưa nối được bảng xếp hạng, lát nữa sẽ đổi theo.", "Renamed on this PC.\nCan't reach the ranking now; it will follow later."));
     }
 
     /// <summary>Gọi được từ luồng khác, khi người dùng mở chương trình thêm lần nữa.</summary>
@@ -475,7 +492,7 @@ sealed partial class Keeper : ApplicationContext
         if (_nest.Introduced) return;
         _nest.Introduced = true;
         Save();
-        _tray.ShowBalloonTip(6000, MainWindow.AppName, (_nest.DesktopOnly ? "Rắn vẫn ở ngoài desktop, bấm Win + D để xem." : "Rắn vẫn ở ngoài màn hình.") + " Bấm icon này để mở lại cửa sổ.", ToolTipIcon.None);
+        _tray.ShowBalloonTip(6000, MainWindow.AppName, (_nest.DesktopOnly ? Tr("Rắn vẫn ở ngoài desktop, bấm Win + D để xem.", "Your snake is still on the desktop, press Win + D to see it.") : Tr("Rắn vẫn ở ngoài màn hình.", "Your snake is still out on the screen.")) + Tr(" Bấm icon này để mở lại cửa sổ.", " Click this icon to open the window again."), ToolTipIcon.None);
     }
 
     /// <summary>Mở cửa sổ nhỏ chọn màu cho con đang xem; nó đổi màu theo ngay trong lúc chọn.</summary>
@@ -522,7 +539,7 @@ sealed partial class Keeper : ApplicationContext
         foreach (var pet in _pets) pet.Remember();
         if (_nest.Save() || _saveFailed) return;
         _saveFailed = true; // chỉ báo một lần
-        _tray.ShowBalloonTip(8000, MainWindow.AppName, "Không lưu được dữ liệu nuôi rắn: thư mục chứa Snake.exe không cho ghi file.", ToolTipIcon.Warning);
+        _tray.ShowBalloonTip(8000, MainWindow.AppName, Tr("Không lưu được dữ liệu nuôi rắn: thư mục chứa Snake.exe không cho ghi file.", "Couldn't save your snake: the folder with Snake.exe doesn't allow writing files."), ToolTipIcon.Warning);
     }
 
     public void Quit()

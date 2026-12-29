@@ -399,3 +399,22 @@ test('trang quyền riêng tư chỉ có khi đã đặt nơi liên hệ', async
   assert.match(page.headers.get('content-type'), /text\/html/);
   assert.ok((await page.text()).includes('mailto:a&quot;b@example.com'));
 });
+
+test('app tiếng Anh thì nhận thư tiếng Anh, app cũ vẫn nhận thư tiếng Việt', async () => {
+  const mails = [], env = { DB: openDb(':memory:'), MAIL_FROM: 'Nuôi rắn <ma@example.com>', MAIL: async m => mails.push(m) };
+  const ask = body => worker.fetch(new Request('http://localhost/account/code', { method: 'POST', body: JSON.stringify(body) }), env);
+  assert.equal((await ask({ user: 'a@example.com', what: 'new', lang: 'en' })).status, 200);
+  assert.equal((await ask({ user: 'b@example.com', what: 'new' })).status, 200);
+  assert.match(mails[0].subject, /^\d{6} is your Iconda code$/);
+  assert.equal(mails[0].from, 'Iconda <ma@example.com>');
+  assert.match(mails[0].text, /create your account in Iconda/);
+  assert.doesNotMatch(mails[0].text + mails[0].html, /[ăđơưạảấầẩậắằẳặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]/i);
+  assert.match(mails[1].subject, /là mã Nuôi rắn của bạn$/);
+  assert.equal(mails[1].from, env.MAIL_FROM);
+  assert.match(mails[1].text, /tạo tài khoản trong trò chơi Nuôi rắn\. Mã có hiệu lực/);
+});
+
+test('trang quyền riêng tư có tiếng Anh', async () => {
+  const page = await (await worker.fetch(new Request('http://localhost/privacy'), { CONTACT: 'a@example.com' })).text();
+  assert.ok(page.includes('<html lang="en">') && page.includes('mailto:a@example.com') && page.includes('href="/quyen-rieng-tu"'));
+});

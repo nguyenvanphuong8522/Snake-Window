@@ -37,9 +37,10 @@ jobs:
           **Cài đặt:** tải `Snake-Setup.exe` bên dưới rồi chạy. Đang có bản cũ thì nó tự thay bằng bản mới và giữ nguyên dữ liệu nuôi.
 
           **Có gì mới**
-          - Đấu trường mượt hơn: ngoặt nhanh không còn khựng, camera không giật, rắn đối thủ bò êm. Máy chủ gửi vị trí 30 lần mỗi giây.
-          - Đâm nhau công bằng hơn: bạn đã né kịp trên màn hình thì ít bị chết oan, và hai con không còn đi xuyên qua nhau.
-          - Người mới tải về: rắn bò trên cả cửa sổ ứng dụng, không chỉ ngoài desktop. Ai đang dùng thì giữ nguyên lựa chọn cũ.
+          - Game có thêm tiếng Anh. Bấm nút tròn VI / EN dưới nút loa ở cửa sổ chính để đổi tiếng.
+          - Người mới mở lần đầu thì game tự chọn tiếng theo máy; ai đang chơi vẫn giữ tiếng Việt.
+          - Thư gửi mã 6 số viết theo thứ tiếng bạn đang dùng.
+          - English is here: press the round VI / EN button in the main window.
 
           **Lưu ý**
           - Cần Windows 10 hoặc 11 (64-bit), không phải cài thêm gì khác.

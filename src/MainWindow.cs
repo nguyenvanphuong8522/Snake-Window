@@ -5,9 +5,9 @@ namespace SnakePet;
 /// <summary>Cửa sổ chính: con vật lớn tới đâu, cho ngủ hay gọi dậy, đổi màu và vân da; bảng xếp hạng, tài khoản và bộ da đã lột cũng mở ngay trong này. Đóng lại thì chỉ ẩn đi, rắn vẫn ở ngoài.</summary>
 sealed class MainWindow : Form
 {
-    public const string AppName = "Nuôi rắn";
+    public static string AppName => Tr("Nuôi rắn", "Iconda");
     /// <summary>Tên kèm số phiên bản, lấy từ Version trong Snake.csproj.</summary>
-    public static readonly string Caption = $"{AppName} {typeof(MainWindow).Assembly.GetName().Version!.ToString(3)}"
+    public static string Caption => $"{AppName} {typeof(MainWindow).Assembly.GetName().Version!.ToString(3)}"
 #if TUNE
         + (Twin.Second ? " · App 2" : "")
 #endif
@@ -23,12 +23,13 @@ sealed class MainWindow : Form
     readonly RestSwitch _rest;
     readonly Pill _more, _skins, _arena, _ranks, _account, _sheds;
     readonly Speaker _sound;
+    readonly Letters _speech; // đổi tiếng Việt, tiếng Anh
     readonly NameTag _tag;
     readonly Field _naming; // ô gõ tên, chỉ hiện lúc đang sửa
     readonly Tick _desk;
     readonly Label _ageTitle, _age, _mealsTitle, _meals, _grownTitle, _grown, _color, _pattern, _hint;
     readonly List<Swatch> _swatches = [];
-    readonly Skein[] _skeins = [new(), new()]; // chỉ bày hai vân, các vân khác nằm sau nút "Khác…"
+    readonly Skein[] _skeins = [new(), new()]; // chỉ bày hai vân, các vân khác nằm sau nút Tr("Khác…", "More…")
     Pattern _spare = Pattern.Net;              // vân bày ở ô thứ hai
     readonly System.Windows.Forms.Timer _clock = new() { Interval = 40 };
     readonly ToolTip _tips = new();
@@ -37,7 +38,8 @@ sealed class MainWindow : Form
     float _k = 1, _night, _sinceRefresh;
     bool _swapping;
 
-    static readonly (Pattern Kind, string Name)[] Patterns = [(Pattern.Diamond, "Hoa thoi"), (Pattern.Net, "Trăn gấm"), (Pattern.Bands, "Khoang"), (Pattern.Stripes, "Sọc dọc"), (Pattern.Spots, "Đốm tròn"), (Pattern.Plain, "Trơn")];
+    static (Pattern Kind, string Name)[] Patterns => [(Pattern.Diamond, Tr("Hoa thoi", "Diamonds")), (Pattern.Net, Tr("Trăn gấm", "Python")), (Pattern.Bands, Tr("Khoang", "Bands")),
+        (Pattern.Stripes, Tr("Sọc dọc", "Stripes")), (Pattern.Spots, Tr("Đốm tròn", "Spots")), (Pattern.Plain, Tr("Trơn", "Plain"))];
 
     PetState Chosen => _keeper.Chosen.State;
 
@@ -58,41 +60,45 @@ sealed class MainWindow : Form
 
         _scene = new Scene { TabStop = false };
         _home.Controls.Add(_scene);
-        (_ageTitle, _age) = (AddLabel("Đã nuôi", Faint), AddLabel("", Ink));
-        (_mealsTitle, _meals) = (AddLabel("Đã ăn", Faint), AddLabel("", Ink));
-        (_grownTitle, _grown) = (AddLabel("Dài", Faint), AddLabel("", Ink));
+        (_ageTitle, _age) = (AddLabel(Tr("Đã nuôi", "Raised for"), Faint), AddLabel("", Ink));
+        (_mealsTitle, _meals) = (AddLabel(Tr("Đã ăn", "Eaten"), Faint), AddLabel("", Ink));
+        (_grownTitle, _grown) = (AddLabel(Tr("Dài", "Length"), Faint), AddLabel("", Ink));
         _rest = new RestSwitch(_scene);
         _rest.Click += (_, _) => { _keeper.ToggleRest(); Reload(); };
         _scene.Controls.Add(_rest);
-        _arena = AddPill("Đấu trường", () => RenewThen(_keeper.ShowArena));
+        _arena = AddPill(Tr("Đấu trường", "Arena"), () => RenewThen(_keeper.ShowArena));
         _arena.Fill = Leaf;
         _arena.ForeColor = Color.White;
         _arena.Swords = true;
-        _tips.SetToolTip(_arena, "Đưa rắn vào sân chung với rắn của mọi người.\nĐâm đầu vào rắn khác là chết, 30 giây sau hồi sinh.\nĂn hạt thì rắn đang nuôi lớn thêm, chết thì nó gầy đi một chút.");
-        _color = AddLabel("Màu da", Faint);
+        _tips.SetToolTip(_arena, Tr("Đưa rắn vào sân chung với rắn của mọi người.\nĐâm đầu vào rắn khác là chết, 30 giây sau hồi sinh.\nĂn hạt thì rắn đang nuôi lớn thêm, chết thì nó gầy đi một chút.", "Send your snake into an arena with everyone else's.\nRun your head into another snake and you die, then come back 30 seconds later.\nEating pellets makes your snake grow; dying makes it a little smaller."));
+        _color = AddLabel(Tr("Màu da", "Color"), Faint);
         AddSwatch(null);
         foreach (int rgb in ColorWindow.Swatches.Skip(1)) AddSwatch(rgb);
-        _more = AddPill("Khác…", () => _keeper.PickColor());
-        _pattern = AddLabel("Vân da", Faint);
+        _more = AddPill(Tr("Khác…", "More…"), () => _keeper.PickColor());
+        _pattern = AddLabel(Tr("Vân da", "Pattern"), Faint);
         foreach (var skein in _skeins)
         {
             skein.Click += (_, _) => { _keeper.UsePattern(skein.Kind); Reload(); };
             _home.Controls.Add(skein);
         }
-        _skins = new Pill { Text = "Khác…", AccessibleName = "Vân da khác" };
+        _skins = new Pill { Text = Tr("Khác…", "More…"), AccessibleName = Tr("Vân da khác", "More patterns") };
         _skins.Click += (_, _) => PickPattern();
         _home.Controls.Add(_skins);
-        _desk = new Tick { Text = "Chỉ hiện ngoài desktop" };
+        _desk = new Tick { Text = Tr("Chỉ hiện ngoài desktop", "Show on the desktop only") };
         _desk.Click += (_, _) => { _keeper.ToggleDesktopOnly(); Reload(); };
-        _tips.SetToolTip(_desk, "Rắn nằm dưới mọi cửa sổ khác.\nThu nhỏ hết cửa sổ (Win + D) thì mới thấy.");
+        _tips.SetToolTip(_desk, Tr("Rắn nằm dưới mọi cửa sổ khác.\nThu nhỏ hết cửa sổ (Win + D) thì mới thấy.", "The snake stays below all other windows.\nMinimize them (Win + D) to see it."));
         _home.Controls.Add(_desk);
         _hint = AddLabel(Hint, Notice);
         _sound = new Speaker(_scene);
         _sound.Click += (_, _) => { _keeper.ToggleSound(); Reload(); };
         _scene.Controls.Add(_sound);
+        _speech = new Letters(_scene) { AccessibleName = Tr("Switch to English", "Đổi sang tiếng Việt") }; // viết bằng thứ tiếng sắp đổi sang, để người cần nó đọc được
+        _speech.Click += (_, _) => _keeper.SwitchTongue();
+        _tips.SetToolTip(_speech, _speech.AccessibleName);
+        _scene.Controls.Add(_speech);
         _tag = new NameTag(_scene);
         _tag.Click += (_, _) => EditName();
-        _naming = new Field { Visible = false, Hint = "Tên rắn", Behind = _scene.Ground };
+        _naming = new Field { Visible = false, Hint = Tr("Tên rắn", "Snake name"), Behind = _scene.Ground };
         _naming.Box.TextAlign = HorizontalAlignment.Center;
         _naming.Box.KeyDown += (_, e) =>
         {
@@ -104,11 +110,11 @@ sealed class MainWindow : Form
         _scene.MouseDown += (_, _) => EndName(true, false);
         _home.MouseDown += (_, _) => EndName(true, false);
         _scene.Controls.AddRange([_naming, _tag]);
-        _ranks = AddPill("Xếp hạng", () => RenewThen(() => _keeper.ShowRanking()));
+        _ranks = AddPill(Tr("Xếp hạng", "Ranking"), () => RenewThen(() => _keeper.ShowRanking()));
         _ranks.Trophy = true;
-        _account = AddPill("Tài khoản", () => _keeper.ShowAccount());
+        _account = AddPill(Tr("Tài khoản", "Account"), () => _keeper.ShowAccount());
         _account.Person = true;
-        _sheds = AddPill("Da đã lột", ShowSkins);
+        _sheds = AddPill(Tr("Da đã lột", "Old skins"), ShowSkins);
         _arena.Visible = _ranks.Visible = _account.Visible = Cloud.Available;
         foreach (var quiet in (Pill[])[_more, _skins, _ranks, _account, _sheds]) quiet.Fill = Track;
 
@@ -129,7 +135,7 @@ sealed class MainWindow : Form
         if (IsDisposed || _keeper.Locked) return true;
         if (Busy()) return false;
         var page = new UpdatePage(_keeper, latest, _k);
-        Open(page, "Cập nhật"); // trước khi khoá, vì khoá rồi thì không đóng được trang đang mở
+        Open(page, Tr("Cập nhật", "Update")); // trước khi khoá, vì khoá rồi thì không đóng được trang đang mở
         _keeper.Lock();
         page.Begin();
         return true;
@@ -167,7 +173,7 @@ sealed class MainWindow : Form
     void AddSwatch(int? rgb)
     {
         var c = rgb ?? SnakePainter.NaturalColor;
-        var swatch = new Swatch { Rgb = rgb, Fill = Rgb(c), AccessibleName = rgb == null ? "Màu gốc" : $"Màu #{c:X6}" };
+        var swatch = new Swatch { Rgb = rgb, Fill = Rgb(c), AccessibleName = rgb == null ? Tr("Màu gốc", "Original color") : Tr($"Màu #{c:X6}", $"Color #{c:X6}") };
         swatch.Click += (_, _) => { _keeper.UseColor(rgb); Reload(); };
         _swatches.Add(swatch);
         _home.Controls.Add(swatch);
@@ -203,6 +209,7 @@ sealed class MainWindow : Form
         _scene.Bounds = Box(0, 0, 360, 190);
         _scene.Scale_ = k;
         _sound.Bounds = Box(320, 12, 28, 28);
+        _speech.Bounds = Box(320, 46, 28, 28);
 
         _color.TextAlign = _pattern.TextAlign = ContentAlignment.MiddleLeft;
         (Label Title, Label Value)[] facts = [(_ageTitle, _age), (_mealsTitle, _meals), (_grownTitle, _grown)];
@@ -293,19 +300,19 @@ sealed class MainWindow : Form
         var state = Chosen;
         float grown = (float)Growth.Maturity(state.Grown);
         var time = TimeSpan.FromHours(state.Hours);
-        Write(_age, time.TotalHours >= 1 ? $"{(int)time.TotalHours} giờ {time.Minutes}p" : $"{time.Minutes} phút");
-        Write(_meals, $"{state.Meals} bữa");
+        Write(_age, RankPage.Age(time.TotalHours));
+        Write(_meals, RankPage.Eaten(state.Meals));
         Write(_grown, Growth.Metres(state.Grown));
         Write(_rest, _keeper.Chosen.Status);
-        Write(_tag, _keeper.RankName is { Length: > 0 } called ? called : "Đặt tên cho rắn");
-        string rename = _keeper.Ranked ? "Đổi tên rắn, cả trên bảng xếp hạng" : "Đổi tên rắn";
+        Write(_tag, _keeper.RankName is { Length: > 0 } called ? called : Tr("Đặt tên cho rắn", "Name your snake"));
+        string rename = _keeper.Ranked ? Tr("Đổi tên rắn, cả trên bảng xếp hạng", "Rename your snake, also on the ranking") : Tr("Đổi tên rắn", "Rename your snake");
         if (_tips.GetToolTip(_tag) != rename) _tips.SetToolTip(_tag, rename);
-        string nap = _keeper.Resting ? "Gọi dậy" : "Cho ngủ";
+        string nap = _keeper.Resting ? Tr("Gọi dậy", "Wake up") : Tr("Cho ngủ", "Put to sleep");
         if (_rest.AccessibleName != nap) _tips.SetToolTip(_rest, _rest.AccessibleName = nap);
 
-        (_desk.On, _desk.Aside) = (_keeper.DesktopOnly, _keeper.DesktopOnly ? "Win + D để xem rắn" : "");
+        (_desk.On, _desk.Aside) = (_keeper.DesktopOnly, _keeper.DesktopOnly ? Tr("Win + D để xem rắn", "Win + D to see it") : "");
         _sound.On = _keeper.Sound;
-        string tip = _keeper.Sound ? "Tắt âm thanh" : "Bật âm thanh";
+        string tip = _keeper.Sound ? Tr("Tắt âm thanh", "Turn sound off") : Tr("Bật âm thanh", "Turn sound on");
         if (_sound.AccessibleName != tip) _tips.SetToolTip(_sound, _sound.AccessibleName = tip);
 
         int? color = _keeper.Chosen.Paintjob;
@@ -325,7 +332,7 @@ sealed class MainWindow : Form
         Blend();
     }
 
-    const string Hint = "Kéo icon ngoài desktop vào con rắn để cho ăn.\nIcon càng to, rắn càng mau lớn.";
+    static string Hint => Tr("Kéo icon ngoài desktop vào con rắn để cho ăn.\nIcon càng to, rắn càng mau lớn.", "Drag a desktop icon onto the snake to feed it.\nThe bigger the icon, the faster it grows.");
 
     void EditName()
     {
@@ -392,7 +399,7 @@ sealed class MainWindow : Form
     {
         _sinceCount = 0;
         int? playing = await Keeper.ArenaCrowd();
-        if (!IsDisposed) Write(_arena, playing > 0 ? $"Đấu trường · {playing} người" : "Đấu trường");
+        if (!IsDisposed) Write(_arena, playing > 0 ? Tr($"Đấu trường · {playing} người", $"Arena · {playing} playing") : Tr("Đấu trường", "Arena"));
     }
 
     void Blend()
@@ -410,7 +417,7 @@ sealed class MainWindow : Form
     {
         if (_page is RankPage || _keeper.Locked) return;
         var board = new RankPage(_keeper, Back, _k, forArena);
-        Open(board, "Bảng xếp hạng");
+        Open(board, Tr("Bảng xếp hạng", "Ranking"));
         board.Select();
         _ = board.Look();
     }
@@ -419,7 +426,7 @@ sealed class MainWindow : Form
     {
         if (_page is AccountPage && then == null || _keeper.Locked) return;
         var account = new AccountPage(_keeper, Back, _k, why, then);
-        Open(account, "Tài khoản");
+        Open(account, Tr("Tài khoản", "Account"));
         account.Open();
     }
 
@@ -427,7 +434,7 @@ sealed class MainWindow : Form
     {
         if (_page is SkinPage || _keeper.Locked) return;
         var skins = new SkinPage(_keeper, Back, _k);
-        Open(skins, "Da đã lột");
+        Open(skins, Tr("Da đã lột", "Old skins"));
         skins.Select();
     }
 
@@ -892,6 +899,24 @@ sealed class Speaker(Scene scene) : RoundIcon(scene.Sky)
             g.DrawLine(line, 0.59f, 0.41f, 0.74f, 0.57f);
             g.DrawLine(line, 0.74f, 0.41f, 0.59f, 0.57f);
         }
+    }
+}
+
+/// <summary>Nút đổi ngôn ngữ: hai chữ cái của thứ tiếng đang dùng.</summary>
+sealed class Letters(Scene scene) : RoundIcon(scene.Sky)
+{
+    protected override Color Ink => scene.Ink;
+    protected override Color Chip(int alpha) => scene.Chip(alpha);
+
+    protected override void Draw(Graphics g, Brush brush, Pen line)
+    {
+        using var shape = new GraphicsPath();
+        using var family = new FontFamily("Segoe UI");
+        using var middle = new StringFormat(StringFormat.GenericTypographic) { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+        shape.AddString(Tr("VI", "EN"), family, (int)FontStyle.Bold, 40, new PointF(49, 48), middle); // vẽ to rồi thu lại, chữ cỡ dưới 1 thì GDI+ làm tròn mất
+        using var small = new Matrix(0.01f, 0, 0, 0.01f, 0, 0);
+        shape.Transform(small);
+        g.FillPath(brush, shape);
     }
 }
 

@@ -25,7 +25,7 @@ sealed class ColorWindow : Form
         _before = _value = now;
         _k = DeviceDpi / 96f;
         AutoScaleMode = AutoScaleMode.None;
-        Text = "Màu con rắn";
+        Text = Tr("Màu con rắn", "Snake color");
         FormBorderStyle = FormBorderStyle.FixedToolWindow;
         StartPosition = FormStartPosition.Manual;
         ShowInTaskbar = false;
@@ -44,15 +44,15 @@ sealed class ColorWindow : Form
             var b = new Button
             {
                 Bounds = new Rectangle(Px(12) + i * Px(27), Px(154), Px(21), Px(21)), BackColor = Rgb(rgb),
-                FlatStyle = FlatStyle.Flat, TabStop = false, AccessibleName = $"Màu #{rgb:X6}",
+                FlatStyle = FlatStyle.Flat, TabStop = false, AccessibleName = Tr($"Màu #{rgb:X6}", $"Color #{rgb:X6}"),
             };
             b.FlatAppearance.BorderColor = Color.FromArgb(150, 150, 150);
             b.Click += (_, _) => { Point(rgb); Choose(rgb); };
             Controls.Add(b);
         }
-        AddButton("Màu gốc", 12, 72, () => { Point(natural); Choose(null); });
-        CancelButton = AddButton("Huỷ", 90, 62, Close);
-        AcceptButton = AddButton("Xong", 158, 64, () => { _accepted = true; Close(); });
+        AddButton(Tr("Màu gốc", "Original"), 12, 72, () => { Point(natural); Choose(null); });
+        CancelButton = AddButton(Tr("Huỷ", "Cancel"), 90, 62, Close);
+        AcceptButton = AddButton(Tr("Xong", "Done"), 158, 64, () => { _accepted = true; Close(); });
     }
 
     /// <summary>Màu đã chọn sau khi đóng; false nếu người dùng huỷ.</summary>

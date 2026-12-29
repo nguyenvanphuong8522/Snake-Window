@@ -19,8 +19,8 @@ sealed unsafe partial class PetWindow : Form
     /// <summary>Đang đứng yên, chỉ cần vẽ thưa.</summary>
     public bool Idle { get; set; }
     public int? Paintjob => _painter.Paintjob; // có thể đang xem thử, chưa lưu
-    public string Status => Snake.Mode == Mode.Eating ? "Đang ăn" : Snake.Dizzy ? "Chóng mặt" : Snake.Molt is Molt.Rub or Molt.Out ? "Đang lột da" : _keeper.Resting ? "Đang ngủ" : Snake.Full ? "Đang no" : Snake.Cloud > 0.3f ? "Sắp lột da"
-        : Snake.Holding > 0 ? $"Đang thức, bụng {Snake.Holding}/{Snake.Capacity}" : "Đang thức";
+    public string Status => Snake.Mode == Mode.Eating ? Tr("Đang ăn", "Eating") : Snake.Dizzy ? Tr("Chóng mặt", "Dizzy") : Snake.Molt is Molt.Rub or Molt.Out ? Tr("Đang lột da", "Shedding") : _keeper.Resting ? Tr("Đang ngủ", "Sleeping") : Snake.Full ? Tr("Đang no", "Full") : Snake.Cloud > 0.3f ? Tr("Sắp lột da", "Shedding soon")
+        : Snake.Holding > 0 ? Tr($"Đang thức, bụng {Snake.Holding}/{Snake.Capacity}", $"Awake, belly {Snake.Holding}/{Snake.Capacity}") : Tr("Đang thức", "Awake");
 
     public PetWindow(Keeper keeper, PetState state)
     {
@@ -161,7 +161,7 @@ sealed unsafe partial class PetWindow : Form
         if (_offered || full)
         {
             e.DropImageType = _offered ? DropImageType.Label : DropImageType.None;
-            e.Message = _offered ? "Cho ăn" : Snake.Mode == Mode.Eating ? "Đang ăn dở, đợi chút" : "No rồi, lát nữa nhé";
+            e.Message = _offered ? Tr("Cho ăn", "Feed") : Snake.Mode == Mode.Eating ? Tr("Đang ăn dở, đợi chút", "Still eating, just a moment") : Tr("No rồi, lát nữa nhé", "Full now, maybe later");
         }
         Answer(e);
     }

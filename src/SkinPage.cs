@@ -16,9 +16,9 @@ sealed class SkinPage : Panel
     {
         _keeper = keeper;
         BackColor = RankPage.Paper;
-        _back = new BackArrow(_banner.Backdrop) { AccessibleName = "Quay lại" };
+        _back = new BackArrow(_banner.Backdrop) { AccessibleName = Tr("Quay lại", "Back") };
         _back.Click += (_, _) => home();
-        _tips.SetToolTip(_back, "Quay lại");
+        _tips.SetToolTip(_back, Tr("Quay lại", "Back"));
         _banner.Controls.Add(_back);
         Controls.AddRange([_banner, _list]);
         Arrange(k);
@@ -50,8 +50,8 @@ sealed class SkinPage : Panel
     {
         var state = _keeper.Chosen.State;
         double left = _keeper.Chosen.ShedIn;
-        _banner.Note = state.Skins.Count == 0 && left > 0 ? $"Dài thêm {Growth.Written(left)} nữa thì lột lần đầu"
-            : left > 0 ? $"{state.Skins.Count} lớp, dài thêm {Growth.Written(left)} nữa thì lột tiếp" : "Rắn sắp lột da";
+        _banner.Note = state.Skins.Count == 0 && left > 0 ? Tr($"Dài thêm {Growth.Written(left)} nữa thì lột lần đầu", $"First shed after growing {Growth.Written(left)}")
+            : left > 0 ? Tr($"{state.Skins.Count} lớp, dài thêm {Growth.Written(left)} nữa thì lột tiếp", $"{Some(state.Skins.Count, "skin")}, next shed after growing {Growth.Written(left)}") : Tr("Rắn sắp lột da", "Shedding soon");
         _list.Rows = [.. Enumerable.Reverse(state.Skins)];
     }
 
@@ -96,7 +96,7 @@ sealed class SkinBanner : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         Backdrop(e.Graphics);
-        TextRenderer.DrawText(e.Graphics, "Da đã lột", _look.Big, new Rectangle(0, _look.Px(12), Width, _look.Px(26)), RankPage.Ink, RankLook.Middle);
+        TextRenderer.DrawText(e.Graphics, Tr("Da đã lột", "Old skins"), _look.Big, new Rectangle(0, _look.Px(12), Width, _look.Px(26)), RankPage.Ink, RankLook.Middle);
         TextRenderer.DrawText(e.Graphics, _note, _look.Small, new Rectangle(0, _look.Px(38), Width, _look.Px(18)), RankPage.Ink, RankLook.Middle);
     }
 }
@@ -107,22 +107,23 @@ sealed class SkinList : Roll
     List<OldSkin> _rows = [];
     readonly Dictionary<OldSkin, Bitmap> _pictures = [];
 
-    public SkinList() => AccessibleName = "Các lớp da đã lột";
+    public SkinList() => AccessibleName = Tr("Các lớp da đã lột", "Old skins");
 
     protected override int Count => _rows.Count;
-    protected override string Empty => "Chưa có lớp da nào.\nLớp da nào rắn lột ra cũng được giữ ở đây.";
+    protected override string Empty => Tr("Chưa có lớp da nào.\nLớp da nào rắn lột ra cũng được giữ ở đây.", "No skins yet.\nEvery skin your snake sheds is kept here.");
 
     public List<OldSkin> Rows
     {
         set
         {
             _rows = value;
-            AccessibleDescription = string.Join("; ", value.Select(s => $"{s.When:dd/MM/yyyy}: {About(s)}"));
+            AccessibleDescription = string.Join("; ", value.Select(s => $"{Day(s)}: {About(s)}"));
             Refill();
         }
     }
 
-    static string About(OldSkin s) => $"Dài {Growth.Written(s.Length)}, nuôi {RankPage.Age(s.Hours)}";
+    static string Day(OldSkin s) => English ? s.When.ToString("d MMM yyyy", System.Globalization.CultureInfo.InvariantCulture) : $"{s.When:dd/MM/yyyy}";
+    static string About(OldSkin s) => Tr($"Dài {Growth.Written(s.Length)}, nuôi {RankPage.Age(s.Hours)}", $"{Growth.Written(s.Length)} long, after {RankPage.Age(s.Hours)}");
 
     protected override void Dressed() => Forget();
 
@@ -140,7 +141,7 @@ sealed class SkinList : Roll
         g.DrawImageUnscaled(picture, r.X + (room - picture.Width) / 2 + Look.Px(2), r.Y + (r.Height - picture.Height) / 2);
         const TextFormatFlags Left = TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis;
         int x = r.X + room + Look.Px(8), wide = r.Right - x - Look.Px(8);
-        TextRenderer.DrawText(g, $"{skin.When:dd/MM/yyyy}", Look.Strong, new Rectangle(x, r.Y + Look.Px(3), wide, Look.Px(20)), RankPage.Ink, Left);
+        TextRenderer.DrawText(g, Day(skin), Look.Strong, new Rectangle(x, r.Y + Look.Px(3), wide, Look.Px(20)), RankPage.Ink, Left);
         TextRenderer.DrawText(g, About(skin), Look.Small, new Rectangle(x, r.Y + Look.Px(22), wide, Look.Px(18)), RankPage.Faint, Left);
     }
 

@@ -50,7 +50,7 @@ foreach ($t in $tiles) { [Msix]::Tile("$root\app.ico", "$work\$($t[0]).png", $t[
 
 $esc = { param($s) [Security.SecurityElement]::Escape($s) }
 $title = & $esc $id.title
-$about = "Con r$([char]0x1EAF)n nu$([char]0xF4)i tr$([char]0xEA)n m$([char]0xE0)n h$([char]0xEC)nh Windows"
+$about = "A pet snake that lives on your Windows desktop"
 $manifest = "$work\AppxManifest.xml"
 [IO.File]::WriteAllText($manifest, @"
 <?xml version="1.0" encoding="utf-8"?>
@@ -65,6 +65,7 @@ $manifest = "$work\AppxManifest.xml"
     <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
   </Dependencies>
   <Resources>
+    <Resource Language="en-US" />
     <Resource Language="vi-VN" />
   </Resources>
   <Applications>
