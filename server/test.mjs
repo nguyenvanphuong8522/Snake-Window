@@ -418,3 +418,9 @@ test('trang quyền riêng tư có tiếng Anh', async () => {
   const page = await (await worker.fetch(new Request('http://localhost/privacy'), { CONTACT: 'a@example.com' })).text();
   assert.ok(page.includes('<html lang="en">') && page.includes('mailto:a@example.com') && page.includes('href="/quyen-rieng-tu"'));
 });
+
+test('Google hỏi tệp xác nhận thì trả đúng nội dung, không chuyển hướng', async () => {
+  const answer = await worker.fetch(new Request('http://localhost/google8fdce726dd1cac60.html'), {});
+  assert.equal(answer.status, 200);
+  assert.equal(await answer.text(), 'google-site-verification: google8fdce726dd1cac60.html');
+});

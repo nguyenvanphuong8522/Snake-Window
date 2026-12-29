@@ -37,6 +37,7 @@ const MAIL_GAP = 60, MAILS_EACH = 5, MAILS_NET = 10, MAILS_ALL = 95; // giãn c�
 const BACK = 30;             // xem score()
 const REST = 60;             // hai lần ghi của một người cách nhau ít nhất chừng này giây
 const GRACE = 7 * 86400;     // dòng gửi từ hồi chưa bắt đăng nhập thì còn hiện chừng này giây sau lần gửi cuối; chủ nó đăng nhập là hiện lại
+const GOOGLE = 'google8fdce726dd1cac60.html'; // tệp Google Search Console hỏi để biết trang này là của ai; bỏ đi là mất quyền xem. Để ở đây vì thư mục trang/ tự chuyển hướng địa chỉ có đuôi .html
 const ARENA_CALLS = 90_000, ARENA_SECONDS = 96_000; // đấu trường tự nghỉ khi trong ngày đã dùng chừng này; gói miễn phí cho 100 000 lượt và 104 000 giây
 
 export default {
@@ -44,6 +45,7 @@ export default {
     try {
       const { pathname } = new URL(request.url), way = `${request.method} ${pathname}`;
       const account = request.method === 'POST' && pathname.startsWith('/account/') && Object.hasOwn(accounts, pathname.slice(9)) && accounts[pathname.slice(9)];
+      if (way === `GET /${GOOGLE}`) return new Response(`google-site-verification: ${GOOGLE}`, { headers: { 'content-type': 'text/html; charset=utf-8' } });
       if (['GET /quyen-rieng-tu', 'GET /privacy'].includes(way) && env.CONTACT) return new Response(privacy(env.CONTACT, way === 'GET /privacy'), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=3600' } });
       if (!account && !['GET /arena', 'GET /arena/count', 'POST /arena/pull', 'GET /top', 'POST /score', 'POST /leave'].includes(way)) return reply({ error: 'not_found' }, 404);
       if (env.LIMIT) { // địa chỉ mạng chỉ dùng để đếm lượt gọi, không lưu lại
