@@ -391,3 +391,11 @@ test('gửi qua Resend đúng cách, và không giữ mã ở dạng đọc đư
   assert.ok(/^\d{6}$/.test(code) && mail.text.includes(code) && mail.html.includes(code));
   assert.notEqual((await env.DB.prepare('SELECT * FROM codes').first()).code, code);
 });
+
+test('trang quyền riêng tư chỉ có khi đã đặt nơi liên hệ', async () => {
+  const ask = env => worker.fetch(new Request('http://localhost/quyen-rieng-tu'), env);
+  assert.equal((await ask({})).status, 404);
+  const page = await ask({ CONTACT: 'a"b@example.com' });
+  assert.match(page.headers.get('content-type'), /text\/html/);
+  assert.ok((await page.text()).includes('mailto:a&quot;b@example.com'));
+});

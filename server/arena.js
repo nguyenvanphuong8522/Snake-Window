@@ -2,13 +2,14 @@
 //
 // Field là luật chơi, chỉ tính toán. Room nối Field với người chơi qua những đường truyền có send(), close().
 //
-// Người chơi gửi lên: tin đầu là JSON {t:'hello', v, key, color, pattern}, sau đó chỉ gửi 4 byte: hướng (2 byte), đang lao, số thứ tự của lần gửi.
+// Người chơi gửi lên: tin đầu là JSON {t:'hello', v, key, color, pattern}, sau đó chỉ gửi 4 byte: hướng (2 byte), đang lao (bit 0)
+// cùng độ trễ của hình trên máy họ (7 bit còn lại, mỗi nấc 5 ms), số thứ tự của lần gửi.
 // Máy chủ gửi về: JSON cho những việc lâu lâu mới có, và ảnh chụp sân dạng nhị phân mỗi nhịp một lần, xem snapshot().
 
 // Những số có tên trong KNOBS ở dưới thì chỉnh bằng bảng chỉnh số (dotnet run -c Tune), không cần sửa ở đây: số ở đây chỉ dùng
 // khi chưa nhận được số từ bảng.
 export const RULES = {
-  rate: 20,          // mỗi giây tính chừng này nhịp
+  rate: 30,          // mỗi giây tính chừng này nhịp; Cloudflare không tính tiền tin gửi về, nên dày hơn cũng không tốn thêm
   every: 1,          // mấy nhịp thì gửi ảnh chụp một lần
   speed: 190,        // mọi con bò nhanh như nhau, đơn vị mỗi giây
   dash: 2.4,         // lao nhanh gấp mấy lần
@@ -37,6 +38,9 @@ export const RULES = {
   rot: 40,           // hạt nằm mấy giây rồi tan
   heap: 500,         // cả sân nhiều nhất chừng này hạt
 };
+
+/** Người chơi thấy rắn khác trễ mấy giây: chừng này nếu máy họ không nói (bản cũ), và tin họ nhiều nhất tới đâu. */
+const LATE = 0.15, LATEST = 0.25;
 
 /** Số nào trong Config.cs ứng với số nào ở trên, được từ đâu tới đâu, và là số thứ mấy nếu đó là một dãy. Khoảng khớp với Config.cs. */
 const KNOBS = {
@@ -177,9 +181,12 @@ export class Field {
     const at = (a, b) => { if (!hits.has(a)) hits.set(a, []); hits.get(a).push(b); };
     const ghosts = new Set(live.filter(s => s.shield > 0)), stuck = new Set();
     for (const a of live) for (const b of live) {
-      if (a === b || !this.touches(a, b)) continue;
+      const touch = a === b ? 0 : this.touches(a, b);
+      if (!touch) continue;
       if (ghosts.has(a) || ghosts.has(b)) { stuck.add(a).add(b); continue; }
-      at(a, b);
+      // Đâm vào khúc cổ mà a chưa kịp thấy: b lao vọt ra trước mặt a thì b chịu, còn ngang tốc độ thì vẫn là a đâm. Phải có một con chết, không thì hai con xuyên qua nhau.
+      const rash = touch === 1 && this.unseen(b, a.late) > 1.3 * this.unseen(a, a.late), [dead, by] = rash ? [b, a] : [a, b];
+      if (!hits.get(dead)?.includes(by)) at(dead, by);
     }
     // Hết giờ che chở mà còn đang chồng lên con khác thì chờ tách ra đã, không thì chết oan.
     for (const s of ghosts) if ((s.shield -= h) <= 0 && stuck.has(s) && this.time - s.born < RULES.shield + 6) s.shield = h / 2;
@@ -231,9 +238,10 @@ export class Field {
     const went = s.went = Math.hypot(s.x - x, s.y - y);
     if (went < 0.5) return;
     s.far += went;
-    s.trail.push({ x: s.x, y: s.y, at: s.far });
+    s.trail.push({ x: s.x, y: s.y, at: s.far, t: this.time });
+    const keep = s.length + RULES.speed * RULES.dash * LATEST; // thừa ra một khúc, vì người khác còn thấy đuôi ở chỗ cũ
     let old = 0;
-    while (old < s.trail.length - 2 && s.trail[old + 1].at < s.far - s.length) old++;
+    while (old < s.trail.length - 2 && s.trail[old + 1].at < s.far - keep) old++;
     if (old > 8) s.trail.splice(0, old); // dọn từng mớ cho đỡ tốn
   }
 
@@ -245,27 +253,47 @@ export class Field {
     return Math.abs(aims - aimed) > 1e-6 ? aims > aimed : this.random() < 0.5; // ngang nhau thì may rủi
   }
 
-  /** Mõm của a có chạm thân b không, xét cả quãng vừa đi trong nhịp này: lao nhanh thì một nhịp dài hơn bề dày con bé. */
+  /** Mõm của a có chạm thân b không, xét cả quãng vừa đi trong nhịp này: lao nhanh thì một nhịp dài hơn bề dày con bé. 0 là không, 1 là chạm chỗ a chưa thấy, 2 là chạm chỗ a đang thấy. */
   touches(a, b) {
-    const steps = Math.max(1, Math.ceil(a.went / 17));
-    for (let i = 0; i < steps; i++) if (this.meets(a, b, a.went * i / steps)) return true;
-    return false;
+    const steps = Math.max(1, Math.ceil(a.went / 7)); // thưa hơn bề dày con bé nhất thì hai con cùng lao cắt nhau có lúc lọt qua
+    let most = 0;
+    for (let i = 0; i < steps && most < 2; i++) most = Math.max(most, this.meets(a, b, a.went * i / steps));
+    return most;
   }
 
-  /** Như trên, nhưng lúc mõm còn cách chỗ hiện giờ một quãng behind. */
+  /** Trong late giây vừa rồi b đã bò thêm bao xa: khúc đó người đang thấy hình trễ late giây chưa thấy. */
+  unseen(b, late) {
+    const t = b.trail, then = this.time - late;
+    let i = t.length - 1;
+    if (!(late > 0)) return 0;
+    while (i > 0 && t[i].t > then) i--;
+    const p = t[i], q = t[i + 1];
+    if (!q) return 0;
+    return b.far - p.at - (q.at - p.at) * (p.t === undefined ? 0 : Math.max(0, (then - p.t) / (q.t - p.t)));
+  }
+
+  /**
+   * Như trên, nhưng lúc mõm còn cách chỗ hiện giờ một quãng behind. Phân biệt chỗ của b mà a đang thấy trên màn hình với khúc cổ vừa bò tới:
+   * hình của con đang lao trễ cả trăm đơn vị, không phân biệt thì a quay đầu né kịp rồi mà vẫn chết vì một cái thân chưa hiện ra.
+   */
   meets(a, b, behind) {
     const nose = a.r * 0.62, ahead = a.r * 1.5 - behind, x = a.x + Math.cos(a.angle) * ahead, y = a.y + Math.sin(a.angle) * ahead;
-    const reach = nose + b.r;
-    if (Math.hypot(x - b.x, y - b.y) > b.length + reach) return false;
+    const reach = nose + b.r, hid = this.unseen(b, a.late);
+    if (Math.hypot(x - b.x, y - b.y) > b.length + hid + reach) return 0;
     const t = b.trail, whole = Math.max(60, Math.min(b.length, b.far)); // vừa ra sân thì thân còn ngắn
+    let felt = 0;
     for (let i = t.length - 1; i > 0; i--) {
       const p = t[i], q = t[i - 1], back = b.far - p.at;
-      if (back > b.length) break;
+      if (back > b.length + hid) break;
       if (Math.abs(p.x - x) > reach + 30 || Math.abs(p.y - y) > reach + 30) continue;
       const dx = q.x - p.x, dy = q.y - p.y, all = dx * dx + dy * dy, k = all > 0 ? Math.max(0, Math.min(1, ((x - p.x) * dx + (y - p.y) * dy) / all)) : 0;
-      if (Math.hypot(p.x + dx * k - x, p.y + dy * k - y) < nose + b.r * slim(Math.min(1, back / whole))) return true;
+      const from = back + Math.sqrt(all) * k; // chỗ chạm cách đầu b bao xa
+      const thick = Math.max(slim(Math.min(1, back / whole)), from < hid ? 0 : slim(Math.min(1, Math.max(0, back - hid) / whole))); // dày theo chỗ thật hay chỗ đang thấy, bên nào dày hơn
+      if (Math.hypot(p.x + dx * k - x, p.y + dy * k - y) >= nose + b.r * thick) continue;
+      if (from >= hid) return 2;
+      felt = 1;
     }
-    return false;
+    return felt;
   }
 }
 
@@ -314,11 +342,12 @@ export class Room {
     if (!p) return link.asked ? undefined : this.kick(link, 'broken');
     const b = new Uint8Array(data);
     if (b.length !== 4) return this.kick(link, 'broken');
-    const turn = b[0] | b[1] << 8, dash = b[2] === 1;
+    const turn = b[0] | b[1] << 8, dash = (b[2] & 1) === 1, late = b[2] >> 1;
     if (turn !== p.turn || dash !== p.dash) p.moved = now;
     p.turn = turn;
     p.dash = dash;
     p.snake.seen = b[3];
+    p.snake.late = late ? Math.min(LATEST, late * 0.005) : LATE;
     p.heard = now;
     const s = p.snake;
     s.want = turn / 65536 * TAU;
@@ -357,6 +386,7 @@ export class Room {
     }
     const now = this.now();
     Object.assign(p, { line: link.line, link, heard: now, moved: now, told: null });
+    p.snake.late = LATE;
     link.person = p;
     for (const q of this.people.values()) if (q !== p) this.tell(q, this.card(p, true));
     p.shown = p.snake.size;
@@ -469,7 +499,7 @@ export class Room {
   /** Gọi đều đều; tự tính bù cho đủ nhịp theo đồng hồ, trễ quá thì bỏ bớt chứ không dồn. */
   run() {
     const due = Math.floor((this.now() - this.start) / 1000 * RULES.rate);
-    if (due - this.done > 10) this.done = due - 10;
+    if (due - this.done > RULES.rate / 2) this.done = due - RULES.rate / 2;
     while (this.done < due) { this.done++; this.beat(); }
   }
 
@@ -487,7 +517,7 @@ export class Room {
       if (field.eaten.length > 0) this.all({ t: 'eat', bits: field.eaten.flatMap(e => [e.id, e.food]) });
       field.eaten = [];
     }
-    if (field.tick % 5 !== 0) return;
+    if (field.tick % (RULES.rate / 5) !== 0) return;
     const store = field.tick % (60 * RULES.rate) === 0;
     for (const p of this.people.values()) {
       if (p.snake.alive) this.reveal(p, 0.01);

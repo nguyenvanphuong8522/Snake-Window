@@ -69,22 +69,27 @@ function wander(room, count) {
     const hello = () => {
       const line = room.open({ send() {}, close() { setTimeout(hello, 3000); } });
       line.message(JSON.stringify({ t: 'hello', v: 4, key, color, pattern: i % 6 }));
-      let turn = 0, spin = 0;
+      let turn = 0, spin = 0, rate = 0, side = 0, dodge = 0, dash = 0;
       const steer = setInterval(() => {
         const me = [...room.people.values()].find(p => p.who === `thu-${i}`);
         if (!me?.line) return clearInterval(steer);
         const s = me.snake;
-        if (Math.random() < 0.05) spin = (Math.random() - 0.5) * 0.5;
+        if (Math.random() < 0.025) spin = (Math.random() - 0.5) * 0.5;
         turn = s.angle + spin;
         if (Math.hypot(s.x, s.y) > room.field.radius * 0.8) turn = Math.atan2(-s.y, -s.x);
-        let near = 130 + s.r * 3;
+        let near = 130 + s.r * 3, beside = 0;
         for (const o of room.field.snakes.values()) if (o !== s && o.alive) for (let k = 0; k < o.trail.length; k += 3) {
           const dx = o.trail[k].x - s.x, dy = o.trail[k].y - s.y, far = Math.hypot(dx, dy) - o.r;
-          if (far < near && Math.cos(Math.atan2(dy, dx) - s.angle) > 0.2) { near = far; turn = Math.atan2(dy, dx) + (Math.sin(Math.atan2(dy, dx) - s.angle) > 0 ? -1.7 : 1.7); }
+          if (far < near && Math.cos(Math.atan2(dy, dx) - s.angle) > 0.2) { near = far; beside = Math.atan2(dy, dx); if (dodge <= 0) side = Math.sin(beside - s.angle) > 0 ? -1.7 : 1.7; dodge = 8; turn = beside + side; }
         }
+        dodge--;
+        // Lái êm tay như người: tốc độ quay tăng giảm dần, đã né về phía nào thì né hẳn về phía đó.
+        const off = Math.atan2(Math.sin(turn - s.angle), Math.cos(turn - s.angle));
+        rate += (Math.max(-6, Math.min(6, off * 5)) - rate) * 0.4;
+        turn = s.angle + rate * 0.08;
         const t = Math.round(((turn / (Math.PI * 2)) % 1 + 1) % 1 * 65536) & 65535;
-        line.message(new Uint8Array([t & 255, t >> 8, Math.random() < 0.04 ? 1 : 0, 0]));
-      }, 160);
+        line.message(new Uint8Array([t & 255, t >> 8, (dash = dash > 0 ? dash - 1 : Math.random() < 0.004 ? 12 : 0) ? 1 : 0, 0]));
+      }, 80);
     };
     hello();
   }
@@ -99,7 +104,7 @@ export function serve(env, port, extra = 0) {
   const room = new Room(async key => trial(key) ?? await findPlayer(env.DB, key));
   room.save = (who, what) => keepArena(env.DB, who, what);
   env.ARENA ??= { idFromName: () => 0, get: () => ({ fetch: async () => Response.json({ playing: room.playing }) }) };
-  const beat = setInterval(() => room.run(), 25);
+  const beat = setInterval(() => room.run(), 10);
   const codes = new Map(), post = env.MAIL; // mã vừa gửi, để bản Tune tự đăng ký tài khoản thử; trên mạng không có đường này
   if (post) env.MAIL = async mail => { codes.set(String(mail.to), mail.subject.slice(0, 6)); return post(mail); };
   const server = createServer(async (req, res) => {

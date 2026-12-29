@@ -31,6 +31,7 @@ static class Release
 #if TUNE
         return await Task.FromResult<Version?>(null);
 #else
+        if (Store.Here) return null; // Microsoft Store tự cập nhật, và không cho game tự tải bản mới
         try
         {
             // Trang "latest" chuyển hướng sang .../tag/v1.2.3: chỉ cần đọc địa chỉ đó, không phải tải trang.

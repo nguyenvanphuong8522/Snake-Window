@@ -54,11 +54,11 @@ test('chạm đầu lúc cắt ngang thì con cắt sống, dù bò thường ha
     const f = new Field(steady()), a = { x: went, y: 0, angle: 0, went }, b = { x: 20, y: went, angle: Math.PI / 2, went };
     assert.ok(f.rams(a, b) && !f.rams(b, a));
   }
-  for (const boost of [false, true]) for (let i = -12; i <= 12; i++) {
-    const f = new Field(steady()), a = put(f, 1, -150, 0, 0), b = put(f, 2, i, 150, -Math.PI / 2);
+  for (const boost of [false, true]) for (let far = 150; far < 174; far += 2) for (let i = -6; i <= 6; i++) { // đủ mọi lúc trong một nhịp
+    const f = new Field(steady()), a = put(f, 1, -far, 0, 0), b = put(f, 2, i, far, -Math.PI / 2);
     const deaths = [];
     for (let k = 0; k < 40 && !deaths.length; k++) { a.boost = b.boost = boost; deaths.push(...f.step()); }
-    assert.equal(deaths.length, 1, `${boost} ${i}`);
+    assert.equal(deaths.length, 1, `${boost} ${i} ${far}`);
   }
 });
 
@@ -422,3 +422,41 @@ test('sân trên mạng tự đọc số tác giả gửi, nhớ cho lần sau, 
   one.pulled = 0; commit = 'b'.repeat(40); await call(); assert.equal(asked, 0); // commit cũ thì khỏi đọc
   assert.equal((await worker.fetch(new Request('https://x/arena/pull'), {})).status, 404);
 }));
+
+test('máy người chơi nói hình của họ trễ bao nhiêu; bản cũ không nói thì lấy số thường gặp, nói quá thì không tin hết', () => keeping(async () => {
+  const { r, join } = room(steady()), a = await join(1), s = r.people.get('n1').snake;
+  assert.equal(s.late, 0.15);
+  for (const [sent, dash, late] of [[1, true, 0.15], [0, false, 0.15], [20 << 1 | 1, true, 0.1], [20 << 1, false, 0.1], [127 << 1, false, 0.25]]) {
+    a.steer(0, sent);
+    assert.deepEqual([s.boost, s.late], [dash, late]);
+  }
+}));
+
+test('con lao vọt ra trước mõm con khác, chỗ con kia chưa kịp thấy, thì con lao chịu; ngang tốc độ hay đã thấy rồi thì con đâm chịu', () => {
+  for (const [late, boost, dead] of [[0, true, 1], [0.15, true, 2], [0.15, false, 1]]) { // con 2 cắt ngang ngay trước mõm con 1
+    const f = new Field(steady()), a = put(f, 1, 0, 0, 0), b = put(f, 2, 15, boost ? -120 : -60, Math.PI / 2);
+    const hold = () => Object.assign(a, { x: -RULES.speed / RULES.rate, y: 0, angle: 0, want: 0 }); // mỗi nhịp lại bò tới đúng (0, 0)
+    a.late = b.late = late; b.boost = boost;
+    assert.deepEqual(run(f, 0.6, () => { if (a.alive && b.alive) hold(); }).map(d => d.id), [dead], `trễ ${late}, lao ${boost}`);
+  }
+});
+
+test('đã chạm nhau thì luôn có một con chết, không con nào bò xuyên qua con nào', () => {
+  const random = steady(77), f = new Field(random), plain = new Field(), bare = (a, b) => { const { late } = a; a.late = 0; const hit = plain.touches(a, b); a.late = late; return hit; };
+  for (let i = 1; i <= 8; i++) { f.spawn(f.add(i, 20 + i * 25)); }
+  let met = 0;
+  for (let k = 0; k < 4000; k++) {
+    f.radius = Math.min(f.radius, 600);
+    for (const s of f.snakes.values()) {
+      if (!s.alive) { f.spawn(s); s.shield = 0.2; }
+      s.late = 0.16;
+      const foe = [...f.snakes.values()].filter(o => o !== s && o.alive).sort((p, q) => Math.hypot(p.x - s.x, p.y - s.y) - Math.hypot(q.x - s.x, q.y - s.y))[0];
+      if (foe && k % 3 === 0) s.want = Math.atan2(foe.y - s.y, foe.x - s.x) + (random() - 0.5);
+      s.boost = (k + s.id * 13) % 50 < 25;
+    }
+    met += f.step().length;
+    const live = [...f.snakes.values()].filter(s => s.alive && s.shield <= 0);
+    for (const a of live) for (const b of live) if (a !== b && bare(a, b)) assert.fail(`nhịp ${k}: ${a.id} chạm ${b.id} mà cả hai còn sống`);
+  }
+  assert.ok(met > 100);
+});

@@ -37,8 +37,9 @@ jobs:
           **Cài đặt:** tải `Snake-Setup.exe` bên dưới rồi chạy. Đang có bản cũ thì nó tự thay bằng bản mới và giữ nguyên dữ liệu nuôi.
 
           **Có gì mới**
-          - Bấm Đấu trường hoặc Xếp hạng thì app xem có bản mới không, có là tự cập nhật.
-          - Sửa lỗi có lúc mở app mà không tự tải bản mới.
+          - Đấu trường mượt hơn: ngoặt nhanh không còn khựng, camera không giật, rắn đối thủ bò êm. Máy chủ gửi vị trí 30 lần mỗi giây.
+          - Đâm nhau công bằng hơn: bạn đã né kịp trên màn hình thì ít bị chết oan, và hai con không còn đi xuyên qua nhau.
+          - Người mới tải về: rắn bò trên cả cửa sổ ứng dụng, không chỉ ngoài desktop. Ai đang dùng thì giữ nguyên lựa chọn cũ.
 
           **Lưu ý**
           - Cần Windows 10 hoặc 11 (64-bit), không phải cài thêm gì khác.

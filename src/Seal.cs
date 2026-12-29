@@ -14,7 +14,7 @@ static class Seal
     static readonly byte[] Key = "nuoi-ran/save/1/b7e1c94a52f04d6e9a3d"u8.ToArray();
     const string Memo = @"Software\Snake\Growth"; // mỗi thư mục cài một giá trị
 
-    static string Place => AppContext.BaseDirectory.TrimEnd('\\', '/').ToLowerInvariant();
+    static string Place => Store.Here ? "store" : AppContext.BaseDirectory.TrimEnd('\\', '/').ToLowerInvariant();
 
     static string Growth(IEnumerable<PetState> snakes) =>
         string.Join(';', snakes.Select(s => string.Create(CultureInfo.InvariantCulture, $"{s.Hours:R}|{s.Meals}|{s.Bonus:R}")

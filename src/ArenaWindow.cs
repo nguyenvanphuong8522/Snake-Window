@@ -260,9 +260,11 @@ sealed class ArenaWindow : Form
         else
         {
             // Rắn của mình thì máy quay gắn liền với đầu, quẹo là thấy cả sân quẹo theo ngay; chỉ lúc vừa quay về từ con khác là trôi từ từ.
-            if (_star != me) _lead = _eye - star.Head;
+            // Máy chủ chỉnh lại chỗ của rắn thì máy quay không giật theo.
+            var head = star.Head + _client.Slip;
+            if (_star != me) _lead = _eye - head;
             _lead += (lead - _lead) * (1 - MathF.Exp(-dt * 3));
-            _eye = star.Head + _lead;
+            _eye = head + _lead;
         }
         _star = star;
         _fresh = false;

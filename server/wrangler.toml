@@ -7,6 +7,8 @@ routes = [{ pattern = "ran.nvphuong.io.vn", custom_domain = true }]
 # Thư quên mật khẩu gửi qua Resend từ địa chỉ này. Khoá không để ở đây: npx wrangler secret put RESEND_KEY
 [vars]
 MAIL_FROM = "Nuôi rắn <ma@mail.nvphuong.io.vn>"
+# Email nhận yêu cầu xoá dữ liệu, hiện công khai ở /quyen-rieng-tu. Bỏ dấu # và điền vào thì trang đó mới có.
+# CONTACT = ""
 
 [[d1_databases]]
 binding = "DB"

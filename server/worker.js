@@ -6,6 +6,7 @@
 //
 //   GET  /arena                                      vào đấu trường, qua WebSocket; xem arena.js
 //   GET  /arena/count                                đang có mấy người trong đấu trường
+//   GET  /quyen-rieng-tu                             trang quyền riêng tư; chưa đặt CONTACT trong wrangler.toml thì chưa có
 //
 //   POST /account/code     {user, what}               gửi mã 6 số tới email; what là new (đăng ký) hoặc reset (quên mật khẩu)
 //   POST /account/new      {user, proof, save, code, from?}  đăng ký, nhận thẻ đăng nhập (token); from {user, token} là tài khoản cũ được thay thế
@@ -24,6 +25,7 @@
 // không bao giờ quá START_HOURS cộng thời gian đã trôi qua kể từ lúc tham gia, tính bằng đồng hồ của máy chủ.
 
 import { Room, current, maturity, raised } from './arena.js';
+import { privacy } from './privacy.js';
 
 const START_HOURS = 24;      // rắn nuôi từ trước khi tham gia được tính ngay tối đa chừng này, phần dư được cộng dần
 const MEALS_PER_HOUR = 150;  // ăn liên tục, mỗi lượt 3 icon, cũng không nhanh hơn được
@@ -42,6 +44,7 @@ export default {
     try {
       const { pathname } = new URL(request.url), way = `${request.method} ${pathname}`;
       const account = request.method === 'POST' && pathname.startsWith('/account/') && Object.hasOwn(accounts, pathname.slice(9)) && accounts[pathname.slice(9)];
+      if (way === 'GET /quyen-rieng-tu' && env.CONTACT) return new Response(privacy(env.CONTACT), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=3600' } });
       if (!account && !['GET /arena', 'GET /arena/count', 'POST /arena/pull', 'GET /top', 'POST /score', 'POST /leave'].includes(way)) return reply({ error: 'not_found' }, 404);
       if (env.LIMIT) { // địa chỉ mạng chỉ dùng để đếm lượt gọi, không lưu lại
         const { success } = await env.LIMIT.limit({ key: request.headers.get('cf-connecting-ip') ?? '' });
@@ -136,7 +139,7 @@ export class Arena {
     server.addEventListener('error', () => line.closed());
     if (this.loop === null) {
       this.saved = Date.now();
-      this.loop = setInterval(() => this.beat(), 25);
+      this.loop = setInterval(() => this.beat(), 10); // hỏi giờ dày hơn nhịp nhiều, để nhịp nào cũng đi đúng lúc
       this.ctx.waitUntil(this.pull());
     }
     return new Response(null, { status: 101, webSocket: client });

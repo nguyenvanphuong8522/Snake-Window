@@ -116,8 +116,8 @@ public sealed class Nest
     /// <summary>Cả đàn đang được cho ngủ ở góc màn hình.</summary>
     public bool Resting { get; set; }
 
-    /// <summary>Chỉ nằm trên desktop, dưới mọi cửa sổ khác. Người mới thì tích sẵn.</summary>
-    public bool DesktopOnly { get; set; } = true;
+    /// <summary>Chỉ nằm trên desktop, dưới mọi cửa sổ khác. Người mới thì chưa tích, để rắn leo cửa sổ cho thấy ngay.</summary>
+    public bool DesktopOnly { get; set; }
 
     /// <summary>Có kêu khi thè lưỡi không.</summary>
     public bool Sound { get; set; } = true;
@@ -149,11 +149,11 @@ public sealed class Nest
 
     static readonly int[] Colors = [0x3F78D0, 0xE39A32, 0x8A5CC8, 0xCF4636, 0x2FA39A, 0xD65A8C, 0x5B5F66];
 
-    // Để cạnh file exe, nên chép cả thư mục sang chỗ khác là mang theo được cả đàn.
+    // Để cạnh file exe, nên chép cả thư mục sang chỗ khác là mang theo được cả đàn; bản Microsoft Store thì ở thư mục riêng, xem Store.cs.
 #if TUNE
     static string Folder => Twin.Folder;
 #else
-    static string Folder => AppContext.BaseDirectory;
+    static string Folder => Store.Folder;
 #endif
     static string FilePath => Path.Combine(Folder, "save.json");
     static string BackupPath => FilePath + ".bak";
@@ -163,6 +163,9 @@ public sealed class Nest
 
     public static Nest Load()
     {
+#if !TUNE
+        Store.Bring();
+#endif
         string from = FilePath;
         var nest = Read(from) ?? Read(from = BackupPath);
         if (nest == null) return new Nest();
@@ -191,7 +194,6 @@ public sealed class Nest
             string text = File.ReadAllText(path);
             var nest = JsonSerializer.Deserialize<Nest>(text);
             if (nest == null) return null;
-            if (!text.Contains("\"DesktopOnly\"")) nest.DesktopOnly = false; // lưu từ trước khi có ô này: rắn vẫn leo cửa sổ như họ đang quen
             if (!text.Contains("\"Snakes\""))
             {
                 // Bản lưu cũ chỉ có một con, ghi thẳng ở ngoài: đưa nó vào làm con đầu đàn.
