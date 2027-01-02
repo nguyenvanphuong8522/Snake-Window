@@ -119,10 +119,10 @@ public sealed class Nest
     /// <summary>Người nuôi rắn từ trước khi có sóc: lúc đó rắn đã dài mấy mét, phải nuôi thêm từ đấy. null là người mới.</summary>
     public double? SquirrelFrom { get; set; }
     /// <summary>Rắn phải dài mấy mét thì mở khoá con sóc.</summary>
-    [JsonIgnore] public double SquirrelGoal => SquirrelFrom is { } from && Config.SquirrelUnlock > Config.NewbornSize ? Math.Max(Config.SquirrelUnlock, from + Config.SquirrelMore) : Config.SquirrelUnlock;
+    [JsonIgnore] public double SquirrelGoal => SquirrelFrom is { } from && Config.SquirrelUnlock > Config.NewbornSize ? Math.Max(Config.SquirrelUnlock, Growth.LengthAt(Growth.HoursTo(from) + Config.SquirrelMoreHours)) : Config.SquirrelUnlock;
 
     /// <summary>Con rắn này đã lớn sẵn từ trước chứ không phải nuôi lên từ đây: mốc mở khoá tính từ cỡ của nó.</summary>
-    public void StartFrom(PetState snake) => SquirrelFrom = Math.Round(Growth.LengthAt(snake.Grown), 2);
+    public void StartFrom(PetState snake) => SquirrelFrom = Math.Round(Growth.LengthAt(snake.Grown), 6); // rắn rất dài thì 1 cm cũng là nhiều giờ
 
     /// <summary>Số con đang có mặt, tính từ đầu danh sách.</summary>
     public int Count { get; set; } = 1;

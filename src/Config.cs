@@ -10,7 +10,7 @@ static class Config
 {
     // Con sóc
     [Tune("Con sóc", "Rắn dài mấy mét thì mở khoá", 1, 5, 0.1)] public static float SquirrelUnlock = 2f; // nuôi suông chừng 28 giờ; 1 là mở sẵn từ đầu. Đã mở rồi thì không khoá lại
-    [Tune("Con sóc", "Người cũ nuôi thêm mấy mét nữa", 0, 3, 0.1)] public static float SquirrelMore = 0.3f; // ai nuôi rắn từ trước khi có sóc thì tính thêm từ cỡ lúc cập nhật, không được mở luôn
+    [Tune("Con sóc", "Người cũ nuôi thêm mấy giờ nữa", 0, 100, 1)] public static float SquirrelMoreHours = 7; // ai nuôi rắn từ trước khi có sóc thì tính thêm từ lúc cập nhật, không được mở luôn; cho ăn thì nhanh hơn
     [Tune("Con sóc", "Cỡ ban đầu", 0.5, 2, 0.05)] public static float SquirrelSize = 0.5f; // 1 là cỡ gốc, lớn dần tới 1,7 lần cỡ này
     [Tune("Con sóc", "Nuôi mấy giờ thì già hẳn", 5, 500, 5)] public static float SquirrelOldAt = 100f; // mỗi bữa ăn tính thêm một phần tư giờ
     [Tune("Con sóc", "Rón rén mỗi giây mấy bước", 0.4, 6, 0.1)] public static float SquirrelSteps = 0.8f;

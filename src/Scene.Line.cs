@@ -15,7 +15,7 @@ sealed partial class Scene
     readonly Bitmap?[] _stills = new Bitmap?[Kinds];   // mỗi con một tranh chụp sẵn, để lúc trượt và lúc đứng bên cạnh thì khỏi phải vẽ lại
     readonly System.Windows.Forms.Timer _glide = new() { Interval = 10 };
     Kind _kind;       // con đang đứng giữa
-    bool _locked;     // con sóc còn khoá: chỉ thấy cái bóng với ổ khoá
+    bool _locked;     // con sóc còn khoá: chỉ thấy ổ khoá, không để lộ nó là con gì
     bool _dozing;
     float _at, _goal; // giữa khung cảnh đang là chỗ thứ mấy trong hàng; đang trượt tới chỗ nào
     bool _sliding, _held, _moved;
@@ -29,8 +29,8 @@ sealed partial class Scene
 
     public void Line(Kind front, (float Age, int? Color, Pattern Pattern) snake, (float Age, int? Fur, int? Scarf) squirrel, bool locked, bool asleep, string status)
     {
-        bool coiled = Coil(snake.Age, snake.Color, snake.Pattern, asleep), sat = Sit(squirrel.Age, squirrel.Fur, squirrel.Scarf, asleep && !locked) || _locked != locked;
-        bool fresh = coiled || sat || _status != status || front != _kind;
+        bool coiled = Coil(snake.Age, snake.Color, snake.Pattern, asleep), sat = !locked && (Sit(squirrel.Age, squirrel.Fur, squirrel.Scarf, asleep) || _locked);
+        bool fresh = coiled || sat || _locked != locked || _status != status || front != _kind;
         (_asleep, _locked, _status) = (asleep, locked, status);
         AccessibleName = status;
         if (front != _kind) // đổi từ chỗ khác chứ không phải do trượt
@@ -40,6 +40,12 @@ sealed partial class Scene
         }
         if (coiled) Take(Kind.Snake);
         if (sat) Take(Kind.Squirrel);
+        if (locked && _stills[(int)Kind.Squirrel] is { } seen)
+        {
+            seen.Dispose();
+            _stills[(int)Kind.Squirrel] = null;
+            _brush.Forget();
+        }
         if (fresh) Invalidate();
     }
 
@@ -75,22 +81,9 @@ sealed partial class Scene
         int side = (int)MathF.Ceiling(Side * k);
         var still = new Bitmap(side, side, PixelFormat.Format32bppPArgb);
         using (var g = Graphics.FromImage(still)) Body(g, kind, side / 2f, Foot * k);
-        if (kind == Kind.Squirrel && _locked)
-        {
-            // Mọi màu thành một màu xanh sẫm, chỉ giữ hình.
-            var shadow = new Bitmap(side, side, PixelFormat.Format32bppPArgb);
-            using (var g = Graphics.FromImage(shadow))
-            using (var dark = new ImageAttributes())
-            {
-                dark.SetColorMatrix(new ColorMatrix([[0, 0, 0, 0, 0], [0, 0, 0, 0, 0], [0, 0, 0, 0, 0], [0, 0, 0, 0.86f, 0], [0.17f, 0.27f, 0.22f, 0, 1]]));
-                g.DrawImage(still, new Rectangle(0, 0, side, side), 0, 0, side, side, GraphicsUnit.Pixel, dark);
-            }
-            still.Dispose();
-            still = shadow;
-        }
         _stills[(int)kind]?.Dispose();
         _stills[(int)kind] = still;
-        if (kind == Kind.Squirrel && (_kind != kind || _locked)) _brush.Forget();
+        if (kind == Kind.Squirrel && _kind != kind) _brush.Forget();
     }
 
     /// <summary>Vẽ con vật đứng ở đây, không kèm bóng dưới đất.</summary>
@@ -152,13 +145,19 @@ sealed partial class Scene
             bool veiled = kind == Kind.Squirrel && _locked;
             if (kind == _kind && !_sliding && !veiled) { Stand(g, kind); continue; }
             var (x, y, s) = Place(kind);
+            if (veiled)
+            {
+                float u = 1.9f * k * s; // ổ khoá to ngang con vật, đứng ngay trên cỏ
+                Shade(g, Kind.Snake, x, y, s);
+                Lock(g, x, y + 3 * k * s - 17 * u, u);
+                continue;
+            }
             if (_stills[(int)kind] is not { } still || x < -Side * k * s || x > Width + Side * k * s) continue;
             Shade(g, kind, x, y, s);
             var state = g.Save();
             (g.InterpolationMode, g.PixelOffsetMode) = (InterpolationMode.HighQualityBilinear, PixelOffsetMode.Half);
             g.DrawImage(still, x - still.Width / 2f * s, y - Foot * k * s, still.Width * s, still.Height * s);
             g.Restore(state);
-            if (veiled) Lock(g, x, y - 48 * k * s, k * s);
         }
         if (_sliding || _kind != Kind.Squirrel || !_locked) return;
 

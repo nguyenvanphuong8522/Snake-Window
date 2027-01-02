@@ -1,5 +1,4 @@
 using System.Drawing.Drawing2D;
-using System.Drawing.Imaging;
 
 namespace SnakePet;
 
@@ -301,7 +300,7 @@ sealed class MainWindow : Form
         g.SmoothingMode = SmoothingMode.AntiAlias;
         Pill.FillRound(g, _bar, _bar.Height / 2f, Track);
         double metres = Furry ? _keeper.Squirrel.Weight / 10 : Growth.LengthAt(Chosen.Grown); // sóc thì thanh chạy theo từng 10 gam
-        if (_peek) metres = Math.Clamp((_keeper.SnakeLength - _keeper.SquirrelFrom) / Math.Max(0.01, _keeper.SquirrelGoal - _keeper.SquirrelFrom), 0, 0.999); // tới mốc mở khoá là đầy
+        if (_peek) metres = Math.Min(_keeper.SquirrelDone, 0.999); // tới mốc mở khoá là đầy
         float done = (float)(metres - Math.Floor(metres)); // dài mãi không có mức cuối, nên thanh này chạy từ mét đang có tới mét kế tiếp
         var filled = new RectangleF(_bar.X, _bar.Y, Math.Max(_bar.Height, _bar.Width * done), _bar.Height);
         Pill.FillRound(g, filled, _bar.Height / 2f, Leaf);
@@ -355,14 +354,17 @@ sealed class MainWindow : Form
         Write(_mealsTitle, Tr("Đã ăn", "Eaten"));
         if (_peek)
         {
-            double goal = Math.Round(_keeper.SquirrelGoal, 2), now = Math.Floor(_keeper.SnakeLength * 100 + 1e-6) / 100; // làm tròn xuống, để chưa tới mốc thì không ghi như đã tới
+            double goal = Math.Ceiling(_keeper.SquirrelGoal * 100 - 1e-4) / 100, now = Math.Floor(_keeper.SnakeLength * 100 + 1e-4) / 100; // để chưa tới mốc thì không ghi như đã tới
+            string wait = RankPage.Age(Math.Ceiling(_keeper.SquirrelLeft * 60 - 1e-3) / 60 + 1e-6);
             Write(_ageTitle, Tr("Rắn đang dài", "Snake length"));
             Write(_age, Growth.Written(now));
             Write(_mealsTitle, Tr("Cần dài", "Needed"));
             Write(_meals, Growth.Written(goal));
-            Write(_grownTitle, Tr("Còn thiếu", "To go"));
-            Write(_grown, Growth.Written(Math.Max(0, goal - now)));
-            Write(_lockNote, Tr($"Nuôi rắn dài tới {Growth.Written(goal)} để mở khoá sóc bay.\nCứ để rắn sống trên màn hình là nó dài ra,\ncho ăn icon thì nhanh hơn.", $"Raise your snake to {Growth.Written(goal)} to unlock the squirrel.\nIt grows while it's on your screen,\nfaster when you feed it."));
+            Write(_grownTitle, Tr("Còn nuôi", "Time left"));
+            Write(_grown, wait);
+            Write(_lockNote, _keeper.SquirrelGoal > Config.SquirrelUnlock + 1e-6
+                ? Tr($"Nuôi thêm {wait} là mở khoá con vật mới.\nCứ để rắn sống trên màn hình là được,\ncho ăn icon thì nhanh hơn.", $"Raise it {wait} more to unlock the next pet.\nJust keep it on your screen;\nfeeding it makes it faster.")
+                : Tr($"Rắn dài tới {Growth.Written(goal)} là mở khoá con vật mới.\nCứ để rắn sống trên màn hình là nó dài ra,\ncho ăn icon thì nhanh hơn.", $"Raise your snake to {Growth.Written(goal)} to unlock the next pet.\nIt grows while it's on your screen,\nfaster when you feed it."));
         }
         Write(_rest, _keeper.CreatureStatus);
         string? name = furry ? squirrel.Name : _keeper.RankName;
@@ -377,7 +379,7 @@ sealed class MainWindow : Form
         string tip = _keeper.Sound ? Tr("Tắt âm thanh", "Turn sound off") : Tr("Bật âm thanh", "Turn sound on");
         if (_sound.AccessibleName != tip) _tips.SetToolTip(_sound, _sound.AccessibleName = tip);
 
-        string other = furry ? Tr("Nuôi rắn", "Switch to the snake") : _peek ? Tr("Về con rắn", "Back to the snake") : _keeper.SquirrelOpen ? Tr("Nuôi sóc bay", "Switch to the flying squirrel") : Tr("Sóc bay (đang khoá)", "Flying squirrel (locked)");
+        string other = furry ? Tr("Nuôi rắn", "Switch to the snake") : _peek ? Tr("Về con rắn", "Back to the snake") : _keeper.SquirrelOpen ? Tr("Nuôi sóc bay", "Switch to the flying squirrel") : Tr("Con vật bí ẩn (đang khoá)", "Mystery pet (locked)");
         if (_after.AccessibleName != other)
             foreach (var arrow in (Arrow[])[_before, _after]) _tips.SetToolTip(arrow, arrow.AccessibleName = other);
         var seen = _peek ? Kind.Squirrel : _keeper.Shown;
@@ -414,7 +416,7 @@ sealed class MainWindow : Form
         }
         bool locked = !_keeper.SquirrelOpen;
         _scene.Line(seen, (grown, _keeper.Chosen.Paintjob, state.Pattern), locked ? (0.5f, null, null) : (squirrel.Age, furry ? _keeper.Fur : squirrel.Fur, squirrel.Scarf), locked, _keeper.Resting,
-            _peek ? Tr("Sóc bay · đang khoá", "Flying squirrel · locked") : _keeper.CreatureStatus);
+            _peek ? Tr("Con vật bí ẩn · đang khoá", "Mystery pet · locked") : _keeper.CreatureStatus);
         _home.Invalidate(_bar);
         _swapping = true; // màu nền và nút chuyển dần sang trạng thái mới
         Blend();

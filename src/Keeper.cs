@@ -160,6 +160,10 @@ sealed partial class Keeper : ApplicationContext
     /// <summary>Phải dài mấy mét thì mở khoá con sóc, và quãng đường tới đó tính từ cỡ nào.</summary>
     public double SquirrelGoal => _nest.SquirrelGoal;
     public double SquirrelFrom => _nest.SquirrelFrom ?? Config.NewbornSize;
+    /// <summary>Còn phải nuôi mấy giờ nữa nếu không cho ăn gì.</summary>
+    public double SquirrelLeft => Math.Max(0, Growth.HoursTo(SquirrelGoal) - _nest.Get(0).Grown);
+    /// <summary>Đã đi được mấy phần quãng đường tới mốc, 0 tới 1.</summary>
+    public double SquirrelDone => Math.Clamp(1 - SquirrelLeft / Math.Max(0.01, Growth.HoursTo(SquirrelGoal) - Growth.HoursTo(SquirrelFrom)), 0, 1);
 
     /// <summary>Rắn dài tới mốc thì mở khoá con sóc, rồi báo một tiếng.</summary>
     void FreeSquirrel()
