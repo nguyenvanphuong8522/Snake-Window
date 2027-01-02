@@ -37,10 +37,9 @@ jobs:
           **Cài đặt:** tải `Snake-Setup.exe` bên dưới rồi chạy. Đang có bản cũ thì nó tự thay bằng bản mới và giữ nguyên dữ liệu nuôi.
 
           **Có gì mới**
-          - Con vật tiếp theo giờ là bí mật: chỉ thấy ổ khoá, mở được rồi mới biết là con gì.
-          - Ai đang nuôi rắn dài hơn 2 m thì chỉ cần nuôi thêm 7 giờ là mở khoá, cho ăn thì nhanh hơn. Rắn dài mấy mét cũng vậy.
-          - Cửa sổ chính cho biết còn phải nuôi bao lâu nữa.
-          - The next pet is now a mystery until you unlock it. If your snake is already over 2 m, just 7 more hours will do, less if you feed it. The main window shows the time left.
+          - Rắn biết né tay: bấm vào đâu thì chỗ đó tránh đi, né xong còn quay lại thè lưỡi trêu. Trượt 5 lần, hoặc ấn thật nhanh, thì tóm được. Con vật mở khoá thêm cũng biết né.
+          - Bấm Thoát thì hiện bảng hỏi: **Ẩn** để nó vẫn ở ngoài desktop và lớn tiếp, hay **Thoát hẳn**.
+          - Your snake now dodges the mouse and teases you. Miss it 5 times, or click really fast, to catch it. Exiting now asks whether to hide the window, so your pet keeps growing, or quit for good.
 
           **Lưu ý**
           - Cần Windows 10 hoặc 11 (64-bit), không phải cài thêm gì khác.

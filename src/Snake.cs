@@ -133,7 +133,7 @@ public sealed partial class Snake
     public bool Dizzy => _dizzy > 0;
 
     /// <summary>Đứng yên hoàn toàn, có thể giảm nhịp vẽ.</summary>
-    public bool Resting => Paused && _speed < 1 && _anchored == Count && _pause > 0.1f;
+    public bool Resting => Paused && !Dodging && _speed < 1 && _anchored == Count && _pause > 0.1f;
 
     /// <summary>Đã cuộn tròn xong và đang ngủ: không cử động gì cho tới khi được gọi dậy.</summary>
     public bool Asleep => _home && _coiling && Mode == Mode.Crawling && _anchored == Count && _head >= _coilEnd - 0.05;
@@ -193,6 +193,7 @@ public sealed partial class Snake
         Array.Resize(ref _along, count); Array.Resize(ref _rise, count);
         Array.Resize(ref _coil, count); Array.Resize(ref _coilRoll, count); Array.Resize(ref _behind, count);
         Array.Resize(ref _frame, count); Array.Resize(ref _rest, count); Array.Resize(ref _sink, count); Array.Resize(ref _stuffed, count);
+        Array.Resize(ref _hump, count); Array.Resize(ref _humpV, count); Array.Resize(ref _humpTo, count); Array.Resize(ref _pull, count); Array.Resize(ref _pullTo, count); Array.Resize(ref _snug, count); Array.Resize(ref _snugTo, count); Array.Resize(ref _shape, count);
         Array.Resize(ref _lax, count); Array.Resize(ref _wall, count); Array.Resize(ref _touched, count);
         if (had == 0) return;
         for (int i = had; i < count; i++) (_pos[i], _prev[i], _vel[i], _roll[i]) = (_pos[had - 1], _prev[had - 1], _vel[had - 1], _roll[had - 1]);
@@ -209,7 +210,7 @@ public sealed partial class Snake
 
     void ApplyGrowth()
     {
-        if (Math.Abs(_wantLength - _length) < _length * 0.001f || Mode is Mode.Leaping or Mode.Eating || _coiling || Molt is Molt.Rub or Molt.Out) return; // đang cuộn thì đợi dậy rồi lớn
+        if (Math.Abs(_wantLength - _length) < _length * 0.001f || Mode is Mode.Leaping or Mode.Eating || _coiling || Dodging || Molt is Molt.Rub or Molt.Out) return; // đang cuộn thì đợi dậy rồi lớn
         float want = _wantLength, next = Math.Clamp(want, _length * 0.998f, _length * 1.002f); // bé lại là vì chết trong đấu trường
         if (Mode != Mode.Crawling && LinksFor(next) != Count - 1) return; // đang rơi hay đang bị nắm thì chưa mọc thêm đốt
         if (Mode == Mode.Crawling)
@@ -301,6 +302,7 @@ public sealed partial class Snake
         if (Mode == Mode.Eating) return; // đang ăn thì đừng quấy
         HitTest(at, out _heldNode);
         _heldAt = _hand = _handWas = at;
+        _slips = _mash = 0;
         _handSpeed = default;
         _spin = 0;
         StartFalling();
@@ -330,7 +332,7 @@ public sealed partial class Snake
 
     void StartFalling()
     {
-        if (_coiling || Mode == Mode.Eating) _soft = 1;
+        if (_coiling || _bent || Mode == Mode.Eating) _soft = 1;
         Mode = Mode.Falling;
         _anchored = 0;
         _trail.Clear();
@@ -342,6 +344,7 @@ public sealed partial class Snake
         _thrown = false;
         _passing.Clear();
         ResetStride();
+        Unbend();
         _coiling = false;
         _homeDir = 0;
     }
@@ -353,6 +356,7 @@ public sealed partial class Snake
         if (dt <= 0 || world.Screens.Count == 0) return;
         dt = Math.Min(dt, 0.05f);
         _time += dt;
+        _around = world;
         if (Mode != Mode.Eating) JawAngle = _gape * 0.95f;
         _gape += ((Begging && Mode != Mode.Eating ? 0.6f : 0) - _gape) * (1 - MathF.Exp(-dt / 0.06f));
         ApplyGrowth();
@@ -589,6 +593,7 @@ public sealed partial class Snake
         _pos.CopyTo(_prev, 0);
         _ghost = Math.Max(0, _ghost - h);
         if (Mode == Mode.Eating) { Eat(h, world); return; }
+        if (Mode != Mode.Crawling) Writhe(h); // đang bò thì gọi lúc tạo dáng
         _crept = 0;
 
         switch (Mode)
@@ -620,6 +625,9 @@ public sealed partial class Snake
         else if (_home) target = _crawlSpeed * 3.5f;
         else if (_tight) target = _crawlSpeed * 3; // bị ép sát mép trên màn hình: bò nhanh ra chỗ khác cho khỏi che thanh tiêu đề
         target *= Dizzy || Begging && !_coiling ? 0 : 1 + (Config.FullSpeed - 1) * _heavy; // thấy mồi thì đứng chờ; chưa tiêu hết thì bò ì ạch
+        if (_poised > 0 || _high > 0.4f * _radius || _turn > 0.04f) target = 0; // đang giữ dáng né thì đứng lại nhìn; hạ xuống rồi mới chạy, kẻo cong mà quành qua góc thì giật
+        else if (_scurry > 0) { _scurry -= h; target *= Config.DodgeScurry; }
+        else if (_stroll > 0) { _stroll -= h; target *= 0.7f; } // trêu xong thì thong thả bò đi
         if (Molt == Molt.Rub || _slipping > 0) target = 0;
         else if (Molt == Molt.Out && !_home) target *= 0.8f + 0.5f * MathF.Sin(_time * 3.4f); // rướn từng nhịp ra khỏi da cũ
         else target *= 1 - 0.25f * Cloud;
@@ -985,11 +993,8 @@ public sealed partial class Snake
     {
         if (Skin != Skin.Worm)
         {
-            for (int i = 0; i < Count; i++)
-            {
-                _along[i] = i * _spacing;
-                _rise[i] = Wave(_head - i * _spacing) * RadiusAt(i);
-            }
+            Flatten();
+            Writhe(h);
             if (Molt == Molt.Rub) Nuzzle();
             return;
         }
@@ -1014,7 +1019,7 @@ public sealed partial class Snake
     void Behave(float h, World world)
     {
         if (Dizzy) { _pause = 0; return; } // hết choáng là bò luôn
-        if (_home || _coiling || _tight || Begging) return;
+        if (_home || _coiling || _tight || Begging || Dodging) return;
         if (_crouch > 0)
         {
             _crouch -= h;
@@ -1497,6 +1502,7 @@ public sealed partial class Snake
         {
             if (Pinned(i)) continue;
             _vel[i].Y += _gravity * h;
+            if (_loft > 0) Loft(i, h);
             _vel[i] *= drag;
             _pos[i] += _vel[i] * h;
         }
@@ -1522,6 +1528,8 @@ public sealed partial class Snake
             for (int i = lead + 1; i < Count; i++) Follow(i, i - 1, slack, world);
             for (int i = lead - 1; i >= 0; i--) Follow(i, i + 1, slack, world);
         }
+
+        else if (_loft > 0) for (int i = Math.Max(1, _anchored); i < Count; i++) Follow(i, i - 1, 1.25f * _spacing, world); // tự nhấc mình lên cũng không được giãn ra
 
         if (slither) CalmDown(h, stuffed, world);
         UpdateVelocities(h);

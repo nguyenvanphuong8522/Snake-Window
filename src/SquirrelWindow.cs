@@ -100,6 +100,7 @@ sealed unsafe partial class SquirrelWindow : Creature
         if (!Held && !turn || Idle && _due < (Asleep ? 0.075f : 0.066f)) return;
         dt = _due;
         _due = 0;
+        _listening -= dt;
 
         world.MakeRoom(Squirrel.Clearance);
         if (Held)
@@ -178,7 +179,15 @@ sealed unsafe partial class SquirrelWindow : Creature
 
     // ------------------------------------------------------------------ chuột
 
-    protected override void Grab(Vector2 at) => Squirrel.Grab(at);
+    protected override void Grab(Vector2 at)
+    {
+        if (Squirrel.Dodge(at)) Missed(at);
+        else
+        {
+            _listening = 0;
+            Squirrel.Grab(at);
+        }
+    }
     protected override void Release() => Squirrel.Release();
 
     // ------------------------------------------------------------------ vẽ
@@ -205,6 +214,9 @@ sealed unsafe partial class SquirrelWindow : Creature
     void Render()
     {
         var box = Box();
+        int reach = (int)(14 * Squirrel.Dpi);
+        var spot = Spot(reach);
+        if (_listening > 0) box = Rectangle.Union(box, spot);
         _canvas.Reserve(box.Width, box.Height);
         for (int y = 0; y < box.Height; y++) new Span<uint>(_canvas.Pixels + y * _canvas.Stride, box.Width).Clear();
         var g = _canvas.Graphics;
@@ -222,6 +234,7 @@ sealed unsafe partial class SquirrelWindow : Creature
         if (s.Wonder >= 0) Puzzle(g, On(Plate.Of(s.Flesh.Shot).Head) - origin, s.Dpi * s.Size, s.Wonder);
         if (s.Dizzy) Whirl(g, Stars - origin, s.Unit, s.Time);
         g.Flush(FlushIntention.Sync);
+        if (_listening > 0) Listen(box, spot, reach);
         Present(box);
     }
 

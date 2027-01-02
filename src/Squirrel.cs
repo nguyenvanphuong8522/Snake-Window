@@ -11,7 +11,7 @@ enum Noise { None, Whee, Tune, Huh, Pop }
 /// Con sóc bay: chạy nhảy trên sàn và cạnh cửa sổ, trèo tường, tới chỗ cao thì dang màng lượn xuống; ôm icon gặm như gặm hạt dẻ.
 /// Chỉ tính toán, không vẽ. Toạ độ là pixel màn hình, trục y hướng xuống; At là chỗ bàn chân.
 /// </summary>
-sealed class Squirrel
+sealed partial class Squirrel
 {
     public const int Bites = 26; // một icon gặm mấy miếng thì hết
     const int Tasted = 4;         // gặm thử mấy miếng rồi mới nhét vào má
@@ -52,7 +52,7 @@ sealed class Squirrel
         else if (!Scared) _dizzy = Math.Max(0, _dizzy - dt); // như con rắn: đáp xuống rồi mới tính giờ
         bool fast = speed > (Mood == Mood.Scream ? 450 : 800);
         if (Scared && fast) _gasp = 1.1f;
-        bool sneaking = Act == Act.Run && _side == Side.Top && !Dashing;
+        bool sneaking = Act == Act.Run && _side == Side.Top && !Dashing && _poised <= 0;
         // Rón rén thì ngó tới trước một lúc, rồi liếc ra sau xem có ai không.
         float glance = 0, since = 0;
         if (sneaking)
@@ -62,21 +62,23 @@ sealed class Squirrel
             if (since > PeekTime) _peek = Config.SquirrelPeek * Roll(0.7f, 1.3f);
         }
         else _peek = Math.Max(_peek, 0.8f);
+        if (_poised > 0) glance = Glance; // đang né thì người giữ nguyên dáng
         Glance += (glance - Glance) * (1 - MathF.Exp(-dt * 9));
         // Mắt liếc trước, đầu quay theo sau.
         bool round = Pivoting && _pivot < 0.5f; // sắp quay người thì đầu quay trước
-        _yaw = Scared || _limp ? 0 : Math.Clamp(_yaw + (round ? dt * 0.36f / LookBackTime : since is > 0.22f and < PeekTime ? dt : -dt) / 0.36f, 0, 1);
+        _yaw = Scared || _limp ? 0 : Math.Clamp(_yaw + (round ? dt * 0.36f / LookBackTime : since is > 0.22f and < PeekTime || Mocking && _aft ? dt : -dt) / 0.36f, 0, 1);
         Mood = Eating && !Scared ? Act == Act.Eat ? Stage is Meal.Bring or Meal.Look ? Mood.Wonder : Mood.Munch : sneaking ? Mood.Sneak : Mood.Calm
             : _ouch > 0 ? Mood.Ouch
             : Scared && fast ? Mood.Scream
             : _dizzy > 0 ? Mood.Dizzy
             : _gasp > 0 ? Mood.Gasp
-            : Act == Act.Held ? Mood.Sulk : _limp ? Mood.Gasp : sneaking ? Mood.Sneak : Mood.Calm;
+            : Act == Act.Held ? Mood.Sulk : _limp ? Mood.Gasp : Mocking ? Mood.Mock : sneaking ? Mood.Sneak : Mood.Calm;
         Look = Mood switch
         {
             Mood.Sneak => _yaw > 0.8f ? since < 1.35f ? 7 : 6 : _yaw > 0 ? 3 : (int)MathF.Round((Glance + 1) * 3), // quay ra sau: nín thở nhìn, thấy không có ai thì cười
             Mood.Wonder => _course % 0.9f < 0.5f ? 0 : 1, // nhìn xuống nhìn lên
             Mood.Munch => Chew(),
+            Mood.Mock => (int)(Time * 1.6f) % 2,
             _ => 0,
         };
     }
@@ -276,7 +278,7 @@ sealed class Squirrel
     public float Home { get; set; }
     public bool Asleep => Act == Act.Sleep && _t > 1.5f;
     /// <summary>Đứng yên, chỉ có đuôi ve vẩy: vẽ thưa được.</summary>
-    public bool Quiet => Act == Act.Perch && !Begging && _t > 0.8f && _rise <= 0 && _dizzy <= 0 && !Spinning || Asleep;
+    public bool Quiet => Act == Act.Perch && !Begging && _t > 0.8f && _rise <= 0 && _dizzy <= 0 && !Spinning && !Dodging || Asleep;
 
     /// <summary>Làm mẫu trong cửa sổ chính: ngồi yên hay ngủ, chỉ chớp mắt và ve vẩy đuôi. Không có dt là vào dáng ngay.</summary>
     public void Model(bool asleep, World world, float? dt = null)
@@ -319,6 +321,8 @@ sealed class Squirrel
         (_t, _spin, _then) = (0, 0, null);
         (_whirl, _gasp, _reeling, _pivot, _whisk, _roll) = (0, 1.1f, false, 0, 0, 0);
         (Begging, _aim, _voyage, _soar, _climbs) = (false, null, false, false, false);
+        (_slips, _mash) = (0, 0);
+        Unbend();
     }
 
     public void MoveHeld(Vector2 at) => _hand = at;
@@ -422,6 +426,7 @@ sealed class Squirrel
         Time += dt;
         _t += dt;
         Flesh.Unit = Unit;
+        Evading(dt);
         switch (Act)
         {
             case Act.Held: Dangle(dt, world); break;
@@ -437,7 +442,7 @@ sealed class Squirrel
         bool standing = _side == Side.Top && Act is Act.Perch or Act.Run or Act.Eat or Act.Sleep;
         Flesh.Room = Around(world, At - new Vector2(0, 40 * Unit));
         _slack = _soar ? 400 : Math.Max(60, _slack - 1400 * dt);
-        Flesh.Follow(dt, (p, i) => Pose(Shot, p, i), At, Lean, _seated ? 1.4f : Shot == Shot.Rig ? _soar ? 0.12f + 0.6f * Plate.Ramp(0.1f, 0.34f, _t) : 2.4f : Act == Act.Air ? 0.4f + 0.5f * _open : 1, standing ? At.Y : null, Unit, _slack);
+        Flesh.Follow(dt, (p, i) => Pose(Shot, p, i), At, Lean, _poised > 0 ? 2.4f : _seated ? 1.4f : Shot == Shot.Rig ? _soar ? 0.12f + 0.6f * Plate.Ramp(0.1f, 0.34f, _t) : 2.4f : Act == Act.Air ? 0.4f + 0.5f * _open : 1, standing ? At.Y : null, Unit, _slack);
         if (Spinning) Flesh.Axis = Axis;
     }
 
@@ -498,6 +503,7 @@ sealed class Squirrel
         if (!world.Find(_owner, _side, t, 10 * _dpi, out ground)) return false;
         t = Math.Clamp(t, ground.A, ground.B);
         At = Flat(_side) ? new(t, ground.Line) : new(ground.Line, t);
+        _reach = (ground.A + 14 * Unit, ground.B - 14 * Unit);
         return true;
     }
 
@@ -517,10 +523,21 @@ sealed class Squirrel
         (Act, _t, _wait, _sitting, _then) = (Act.Perch, 0, wait, sit && _side == Side.Top, null);
     }
 
+    /// <summary>Xong một việc dưới đất: nghỉ một lát, hay làm việc khác luôn mà không ngồi xuống.</summary>
+    void Next(World world, bool sit = true)
+    {
+        if (Config.SquirrelIdle <= 0 && _side == Side.Top && Hold(world, out var ground)) Decide(world, ground);
+        else Perch(Idle(), sit);
+    }
+
+    /// <summary>Ngồi nghỉ bao lâu; không cho nghỉ thì chỉ kịp lấy lại thăng bằng.</summary>
+    float Idle() => Config.SquirrelIdle <= 0 ? 0.1f : Roll(0.35f, 1) * Config.SquirrelIdle;
+
     void Fall(Vector2 v)
     {
         (Act, _t, _v, _open, _then, _pivot, _whisk, _roll) = (Act.Air, 0, v, 0, null, 0, 0, 0);
         (_aim, _voyage, _limp, _reeling, _soar) = (null, false, false, false, false);
+        Unbend();
         _clings = _dice.Next(2) == 0;
         if (MathF.Abs(v.X) > 30 * _dpi) _dir = Math.Sign(v.X);
         _spin = v.Length() > 1500 * _dpi ? _dir * 9 : 0;
@@ -548,11 +565,19 @@ sealed class Squirrel
         if (right <= left) { if (floor) Perch(3, true); else LeapOff(ground, _dice.Next(2) * 2 - 1); return; }
 
         float whim = _dice.NextSingle();
-        if (whim < 0.3f) { Perch(Roll(2.5f, 7), true); return; }
-        if (whim < 0.58f) { RunTo(Roll(left, right), _ => Perch(Roll(2, 7), _dice.Next(3) > 0)); return; }
+        if (whim < 0.3f && Config.SquirrelIdle > 0) { Perch(Idle(), true); return; }
+        if (whim < 0.58f) { Wander(left, right); return; }
         if (floor) { if (whim > 0.58f + Config.SquirrelFly || !Voyage(world, ground)) Climb(world, ground, left, right); return; }
         if (whim < 0.7f && HopUp(world)) return;
         LeapOff(ground, _dice.Next(2) * 2 - 1);
+    }
+
+    /// <summary>Đi tới một chỗ khác, đủ xa để ra một chuyến đi chứ không nhích tới nhích lui.</summary>
+    void Wander(float left, float right)
+    {
+        float goal = Roll(left, right), least = Math.Min(220 * Unit, (right - left) / 3);
+        for (int i = 0; i < 6 && MathF.Abs(goal - At.X) < least; i++) goal = Roll(left, right);
+        RunTo(goal, w => Next(w, _dice.Next(3) > 0));
     }
 
     /// <summary>Chạy tới một cạnh đứng với tới được rồi trèo lên.</summary>
@@ -561,7 +586,7 @@ sealed class Squirrel
         float reach = 190 * Unit;
         var ways = world.Segments.Where(s => s.Side is Side.Left or Side.Right && s.Length > 110 * Unit && s.B > ground.Line - reach && s.A < ground.Line - 150 * Unit
             && s.Line > ground.A - 2 && s.Line < ground.B + 2).ToList();
-        if (_dice.Next(3) == 0 && HopUp(world) || ways.Count == 0) { if (Act == Act.Perch) RunTo(Roll(left, right), _ => Perch(Roll(2, 6), true)); return; }
+        if (_dice.Next(3) == 0 && HopUp(world) || ways.Count == 0) { if (Act == Act.Perch) Wander(left, right); return; }
         var way = ways[_dice.Next(ways.Count)];
         float away = way.Side == Side.Left ? -1 : 1, hang = Math.Min(way.B - 12 * Unit, ground.Line - 46 * Unit);
         world.TryGet(way.Owner, out var solid);
@@ -577,7 +602,7 @@ sealed class Squirrel
                 RunTo(goal, w3 =>
                 {
                     if (!crest || !w3.TryGet(_owner, out var b)) { Perch(Roll(0.6f, 2.2f), false); return; }
-                    LeapTo(w3, _owner, Side.Top, (_side == Side.Left ? 1 : -1) * 44 * Unit + (_side == Side.Left ? 0 : b.Box.Width), _ => Perch(Roll(2, 6), true));
+                    LeapTo(w3, _owner, Side.Top, (_side == Side.Left ? 1 : -1) * 44 * Unit + (_side == Side.Left ? 0 : b.Box.Width), _ => Perch(Idle(), true));
                 });
             });
         });
@@ -611,7 +636,7 @@ sealed class Squirrel
         var top = tops[_dice.Next(tops.Count)];
         if (!world.TryGet(top.Owner, out var solid)) return false;
         float x = Math.Clamp(At.X + Roll(-200, 200) * Unit, top.A + 36 * Unit, top.B - 36 * Unit);
-        LeapTo(world, top.Owner, Side.Top, x - solid.Box.L, _ => Perch(Roll(2, 6), true));
+        LeapTo(world, top.Owner, Side.Top, x - solid.Box.L, _ => Perch(Idle(), true));
         return true;
     }
 
@@ -653,6 +678,7 @@ sealed class Squirrel
     void Run(float dt, World world, Segment ground)
     {
         if (Begging && _side == Side.Top) { Perch(1, true); return; }
+        if (_poised > 0) return;
         float goal = Math.Clamp(_goal, ground.A, ground.B), left = goal - Here;
         if (_halt > 0) { _halt -= dt; return; }
         bool hurry = Eating || _home, flat = Flat(_side) && !Dashing;
@@ -662,7 +688,7 @@ sealed class Squirrel
             float far = MathF.Abs(left) / Unit;
             if (far > 0.5f)
             {
-                if (_hops >= 4 && far > 200 && !hurry && flat && _dice.NextSingle() < 0.3f) // sóc hay chạy một đoạn rồi khựng lại ngó
+                if (Config.SquirrelIdle > 0 && _hops >= 4 && far > 200 && !hurry && flat && _dice.NextSingle() < 0.3f) // sóc hay chạy một đoạn rồi khựng lại ngó
                 {
                     (_hops, _halt) = (0, 0.5f + 0.7f * _dice.NextSingle());
                     return;
@@ -684,7 +710,7 @@ sealed class Squirrel
         }
         var then = _then;
         _then = null;
-        if (then == null) Perch(2, true);
+        if (then == null) Next(world);
         else then(world);
     }
 
@@ -775,7 +801,7 @@ sealed class Squirrel
             float ahead = Flesh.Joint((int)Joint.Skull).X - Flesh.Joint((int)Joint.Hip).X;
             _back = ahead * Facing < -12 * Unit;
             _dir = Facing; // nằm ra đó một lát rồi mới lồm cồm bò dậy
-            Perch(RiseTime + (_home ? 0.3f : Roll(1, 2.6f)), true);
+            Perch(RiseTime + (_home ? 0.3f : Idle()), true);
             return;
         }
         if (!lost && _t < 8) return;
@@ -808,7 +834,7 @@ sealed class Squirrel
             if (_v.Y > sink) _v.Y += (sink - _v.Y) * ease;
         }
         _v.Y = Math.Min(_v.Y, 2600 * _dpi);
-        Vector2 was = At, now = At + _v * dt;
+        Vector2 was = At, now = At + _v * dt + Veered(dt);
         if (_aim is { } edge && (now.X - edge.X) * _dir >= 0) { At = now; Crash(); return; }
 
         // Chạm cạnh trên nào trước thì đáp xuống đó.
@@ -876,7 +902,7 @@ sealed class Squirrel
     {
         Touch(into);
         (_spin, _soar) = (0, false);
-        if (_side == Side.Top) { if (Eating) StartEating(); else Perch(_home ? 0.3f : Roll(1, 3), false); return; }
+        if (_side == Side.Top) { if (Eating) StartEating(); else Perch(_home ? 0.3f : Idle(), false); return; }
         if (Eating || _home || !Hold(world, out var wall)) { Perch(0.3f, false); return; }
         // Bám được tường thì có khi trèo thêm một quãng rồi mới bay tiếp.
         RunTo(Math.Max(wall.A + 60 * Unit, At.Y - Roll(0, 260) * Unit), _ => Perch(Roll(0.6f, 2), false));
@@ -1056,6 +1082,7 @@ sealed class Squirrel
                 if (Begging) hands = new(37, -43 - 3 * MathF.Sin(Time * 9));
                 break;
         }
+        lift += SkipLift;
         float reel = _dizzy > 0 && _side == Side.Top && Act == Act.Perch ? Math.Min(1, _dizzy * 1.5f) : 0; // ngồi mà lảo đảo
         if (reel > 0) pitch += 7 * reel * MathF.Sin(Time * 5.2f);
         bool seated = want == Shot.Rig && _side == Side.Top && (Act is Act.Perch or Act.Eat || Act == Act.Run && _halt > 0);
@@ -1117,11 +1144,13 @@ sealed class Squirrel
             else if (seated)
             {
                 Bones.Sit(_pose, sway, reel > 0 ? 13 * reel * MathF.Sin(Time * 5.2f - 1.1f) : Act == Act.Eat ? Mood == Mood.Munch ? 3 + 1.8f * MathF.Sin(Time * 15) : 3 : 4 * MathF.Sin(Time * 0.6f) * MathF.Sin(Time * 0.23f) + 9 * Glance * (1 - 0.6f * _yaw), hands * Plate.Scale);
+                Strike();
                 if (_roll > 0) Bones.RollOver(_pose, _lay, _bodyRoll, _headRoll);
                 else if (_rise > 0) Bones.GetUp(_pose, _lay, up, _prop);
             }
             else if (Act == Act.Perch) Bones.Cling(_pose, sway);
             else Bones.Fill(_pose, Bones.Flying, Time * 9);
+            if (!seated) Strike();
         }
 
         // Quay người, nghiêng theo mặt đang đứng hay theo hướng bay.

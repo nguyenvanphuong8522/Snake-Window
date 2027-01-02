@@ -8,6 +8,15 @@ namespace SnakePet;
 /// </summary>
 static class Config
 {
+    // Né tay người chơi, chung cho cả rắn lẫn sóc
+    [Tune("Né tay", "Trượt mấy lần thì tóm được", 0, 50, 1)] public static int DodgeTimes = 5; // 0 là bấm là tóm được ngay
+    [Tune("Né tay", "Ấn nhanh mấy cái thì tóm được", 0, 30, 1)] public static int DodgeMash = 5; // hai cái liền nhau cách không quá 0,35 giây; con vật không phản ứng kịp. 0 là ấn nhanh cũng không được
+    [Tune("Né tay", "Né cách con trỏ bao xa", 0.1, 6, 0.1)] public static float DodgeGap = 0.4f; // so với nửa bề dày thân rắn; to lên thì né xa hơn
+    [Tune("Né tay", "Né nhanh cỡ nào", 0.4, 2.5, 0.1)] public static float DodgeSpeed = 1f;
+    [Tune("Né tay", "Né xong trêu mấy giây (0: thôi)", 0, 6, 0.1)] public static float DodgeTaunt = 1.8f; // ngoái lại nhìn, thè lưỡi, vẩy đuôi; càng trượt nhiều thì trêu càng lâu
+    [Tune("Né tay", "Né hụt thì chạy nhanh gấp mấy", 1, 8, 0.5)] public static float DodgeScurry = 3.5f; // chỉ con rắn
+    [Tune("Né tay", "Nghỉ tay mấy giây thì đếm lại", 2, 300, 1)] public static float DodgeForget = 20f;
+
     // Con sóc
     [Tune("Con sóc", "Rắn dài mấy mét thì mở khoá", 1, 5, 0.1)] public static float SquirrelUnlock = 2f; // nuôi suông chừng 28 giờ; 1 là mở sẵn từ đầu. Đã mở rồi thì không khoá lại
     [Tune("Con sóc", "Người cũ nuôi thêm mấy giờ nữa", 0, 100, 1)] public static float SquirrelMoreHours = 7; // ai nuôi rắn từ trước khi có sóc thì tính thêm từ lúc cập nhật, không được mở luôn; cho ăn thì nhanh hơn
@@ -19,6 +28,7 @@ static class Config
     [Tune("Con sóc", "Mang đồ ăn chạy nhanh cỡ nào", 0.5, 2.5, 0.1)] public static float SquirrelDash = 1.3f;
     [Tune("Con sóc", "Nhấc chân cao cỡ nào", 0, 1.6, 0.05)] public static float SquirrelLift = 1.6f;
     [Tune("Con sóc", "Đi mấy giây thì ngó ra sau", 3, 60, 1)] public static float SquirrelPeek = 14f;
+    [Tune("Con sóc", "Ngồi nghỉ lâu nhất mấy giây", 0, 10, 0.5)] public static float SquirrelIdle = 0f; // 0 là không nghỉ: xong việc này làm việc khác luôn
     [Tune("Con sóc", "Hay bay ngang cỡ nào (0: thôi)", 0, 0.42, 0.02)] public static float SquirrelFly = 0.42f;
     [Tune("Con sóc", "Thả tay cao cỡ nào thì tự bay", 0, 1000, 20)] public static float SquirrelGlideHeight = 200f; // pixel từ chân nó xuống chỗ đứng bên dưới; thấp hơn thì rơi
     [Tune("Con sóc", "Ném mạnh cỡ nào thì rơi", 200, 3000, 50)] public static float SquirrelGlideThrow = 700f; // pixel mỗi giây

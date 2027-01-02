@@ -158,6 +158,27 @@ abstract unsafe class Creature : Form
 
     // ------------------------------------------------------------------ chuột
 
+    protected Vector2 _pressed;  // chỗ vừa bấm trượt
+    protected float _listening;  // còn nghe các cú bấm tiếp ở đó mấy giây
+
+    protected void Missed(Vector2 at) => (_pressed, _listening) = (at, Config.DodgeMash > 0 ? 0.4f : 0);
+    protected Rectangle Spot(int reach) => new((int)_pressed.X - reach, (int)_pressed.Y - reach, 2 * reach + 1, 2 * reach + 1);
+
+    /// <summary>
+    /// Nó né rồi thì chỗ vừa bấm thành chỗ trống, cú bấm tiếp sẽ lọt xuống cửa sổ bên dưới. Phủ lên đó một lớp mờ tới mức
+    /// mắt không thấy, trong chốc lát, để ấn dồn vẫn trúng cửa sổ này.
+    /// </summary>
+    protected void Listen(Rectangle box, Rectangle spot, int reach)
+    {
+        for (int y = spot.Top; y < spot.Bottom; y++)
+            for (int x = spot.Left; x < spot.Right; x++)
+            {
+                int dx = x - (int)_pressed.X, dy = y - (int)_pressed.Y;
+                uint* p = _canvas.Pixels + (y - box.Y) * _canvas.Stride + (x - box.X);
+                if (*p >> 24 == 0 && dx * dx + dy * dy <= reach * reach) *p = 0x01000000;
+            }
+    }
+
     protected override void WndProc(ref Message m)
     {
         if (m.Msg == Native.WM_MOUSEACTIVATE) m.Result = Native.MA_NOACTIVATE;

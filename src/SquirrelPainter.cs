@@ -10,7 +10,7 @@ namespace SnakePet;
 enum Shot { Rig, Glide, Sleep }
 
 /// <summary>Vẻ mặt: thường, trợn mắt há mồm, nhắm tịt mắt la hét, nhăn mặt vì đau, choáng, hờn vì bị xách mãi.</summary>
-enum Mood { Calm, Gasp, Scream, Ouch, Dizzy, Sulk, Wonder, Munch, Sneak }
+enum Mood { Calm, Gasp, Scream, Ouch, Dizzy, Sulk, Wonder, Munch, Sneak, Mock }
 
 /// <summary>
 /// Số đo trên một bức tranh, tính bằng điểm ảnh của tranh. Foot là chỗ chạm đất, trùng với chỗ con sóc đang đứng.
@@ -598,6 +598,12 @@ sealed partial class SquirrelPainter : IDisposable
                 if (key.Blink) Closed(false); else Eye(key.Beat == 7 ? 1 : key.Beat / 3f - 1, 1, 101, 10, 142);
                 if (key.Beat is < 2 or 7) { Line(5, new(181.5f, 172), new(190.5f, 168), new(202, 170), new(217, 161)); break; } // ngó ra sau: mím môi nín thở
                 // Cười nhếch mép, lòi cái răng.
+                Tooth(204.5f, 169);
+                Line(5, new(167, 156), new(172.5f, 167), new(186, 172), new(202, 170), new(217, 160));
+                Line(3.5f, new(161, 160), new(167, 155), new(173, 154));
+                break;
+            case Mood.Mock: // trêu: nháy mắt, cười nhếch mép
+                if (key.Beat == 0) Eye(1, 1, 101, 6, 142); else Closed(true);
                 Tooth(204.5f, 169);
                 Line(5, new(167, 156), new(172.5f, 167), new(186, 172), new(202, 170), new(217, 160));
                 Line(3.5f, new(161, 160), new(167, 155), new(173, 154));

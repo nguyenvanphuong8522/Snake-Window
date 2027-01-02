@@ -91,6 +91,7 @@ sealed partial class PetWindow : Creature
         if (Snake.Mode != Mode.Held && !turn || Idle && _due < (Snake.Asleep ? 0.075f : 0.055f)) return;
         dt = _due;
         _due = 0;
+        _listening -= dt;
 
         world.MakeRoom(Snake.Radius * 2.4f);
         if (Snake.Mode == Mode.Held)
@@ -107,7 +108,7 @@ sealed partial class PetWindow : Creature
 
         float knock = Snake.TakeKnock();
         if (knock > 0 && _keeper.Audible) Thud.Play(knock, Snake.BodyScale / Snake.Scale);
-        bool tongue = !Snake.Asleep && !Snake.Dizzy && Snake.JawAngle < 0.002f && SnakePainter.Licking(Snake.Time);
+        bool tongue = !Snake.Asleep && !Snake.Dizzy && Snake.JawAngle < 0.002f && (Snake.Tease > 0.5f || SnakePainter.Licking(Snake.Time));
         if (tongue && !_tongue && _keeper.Audible) Hiss.Play();
         _tongue = tongue;
     }
@@ -168,7 +169,11 @@ sealed partial class PetWindow : Creature
     void Render()
     {
         var box = SnakePainter.Bounds(Snake, _painter.Snores);
+        int reach = (int)Math.Max(1.2f * Snake.Radius, 12 * Snake.Scale);
+        var spot = Spot(reach);
+        if (_listening > 0) box = Rectangle.Union(box, spot);
         _painter.Paint(_canvas, Snake, box);
+        if (_listening > 0) Listen(box, spot, reach);
         Present(box);
     }
 
@@ -176,7 +181,12 @@ sealed partial class PetWindow : Creature
 
     protected override void Grab(Vector2 at)
     {
-        Snake.Grab(at);
+        if (Snake.Dodge(at)) Missed(at);
+        else
+        {
+            _listening = 0;
+            Snake.Grab(at);
+        }
         _keeper.Choose(this);
     }
 

@@ -334,6 +334,7 @@ sealed unsafe partial class SnakePainter : IDisposable
     // Toạ độ trong miệng tính từ khớp hàm: dọc theo một hàm và lệch ra ngoài hàm đó, đơn vị là pixel.
     const float Sag = 1.1f; // họng căng về phía bụng nhiều hơn cổ phình ra một bên chừng này lần
     float _jaw, _jawLength, _foodDepth, _cover, _bow;
+    float _tease;   // đang thè lưỡi trêu
     Vector2 _skull; // chỗ của đốt đầu, không bị chỗ phình đẩy đi
     readonly float[] _swell = new float[9]; // chỗ phình dọc theo hàm dưới, từ khớp hàm ra chót mõm
     Vector2 _hinge, _dorsal, _upper, _lower, _axis, _down;
@@ -341,6 +342,7 @@ sealed unsafe partial class SnakePainter : IDisposable
     void MeasureMouth(Snake snake, Vector2 head)
     {
         _skull = head;
+        _tease = snake.Tease;
         _jaw = snake.JawAngle < 0.002f ? 0 : snake.JawAngle;
         if (_jaw == 0) return;
         _jawLength = snake.JawLength;
@@ -870,7 +872,7 @@ sealed unsafe partial class SnakePainter : IDisposable
     /// </summary>
     void Tongue(Graphics g, float time, float x, float y, bool low)
     {
-        float lick = Lick(time);
+        float lick = Math.Max(Lick(time), _tease);
         if (lick <= 0) return;
         const int Steps = TongueSteps;
         float open = lick * lick, pixel = 1 / _headRadius;
@@ -900,7 +902,7 @@ sealed unsafe partial class SnakePainter : IDisposable
     /// <summary>Đường giữa của lưỡi lúc này; trả về lưỡi thò ra dài bao nhiêu.</summary>
     float TongueSpine(Span<Vector2> spine, float time, float x, float y, bool low)
     {
-        float lick = Lick(time), length = (1.95f + 0.35f * _age) * lick;
+        float lick = Math.Max(Lick(time), _tease), length = (1.95f + 0.35f * _age) * lick;
         spine[0] = new Vector2(x, y);
         for (int i = 1; i <= TongueSteps; i++)
         {

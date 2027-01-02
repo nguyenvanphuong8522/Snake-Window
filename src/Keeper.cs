@@ -38,6 +38,7 @@ sealed partial class Keeper : ApplicationContext
     readonly Front _front;
     readonly AutoResetEvent _wake = new(false);
     ColorWindow? _colors;
+    LeaveWindow? _leave;
     MainWindow? _panel;
     readonly ToolStripItem _open, _exit;
 
@@ -65,7 +66,7 @@ sealed partial class Keeper : ApplicationContext
             _menu.Items.Add("Bảng chỉnh số của máy chủ", null, (_, _) => ShowTuner(true));
         }
 #endif
-        _exit = _menu.Items.Add(Tr("Thoát", "Exit"), null, (_, _) => Quit());
+        _exit = _menu.Items.Add(Tr("Thoát", "Exit"), null, (_, _) => AskToLeave());
 
         _icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!)!;
         _tray = new NotifyIcon { Icon = _icon, Text = MainWindow.Caption, ContextMenuStrip = _menu, Visible = true };
@@ -182,6 +183,7 @@ sealed partial class Keeper : ApplicationContext
         var next = (Kind)(((int)_nest.Shown + step + kinds) % kinds);
         if (Locked || next == Kind.Squirrel && !SquirrelOpen) return;
         _colors?.Close();
+        _leave?.Close();
         foreach (var pet in _out) pet.PutAway();
         _nest.Shown = next;
         bool fresh = _squirrel == null;
@@ -474,6 +476,7 @@ sealed partial class Keeper : ApplicationContext
         Save();
         (_open.Text, _exit.Text, _tray.Text) = (Tr("Mở ", "Open ") + MainWindow.AppName, Tr("Thoát", "Exit"), MainWindow.Caption);
         _colors?.Close();
+        _leave?.Close();
         _panel = new MainWindow(this, _icon) { StartPosition = FormStartPosition.Manual, Location = old.Location };
         _front.Watch(_panel);
         BringUp(_panel);
@@ -650,6 +653,29 @@ sealed partial class Keeper : ApplicationContext
         _tray.ShowBalloonTip(8000, MainWindow.AppName, Tr("Không lưu được dữ liệu nuôi rắn: thư mục chứa Snake.exe không cho ghi file.", "Couldn't save your snake: the folder with Snake.exe doesn't allow writing files."), ToolTipIcon.Warning);
     }
 
+    /// <summary>Người chơi bấm Thoát: nhắc rằng ẩn đi thì con vật vẫn lớn, rồi để họ chọn.</summary>
+    public void AskToLeave()
+    {
+        if (Locked) { Quit(); return; } // đang bắt cập nhật thì nó có lớn đâu mà ẩn
+        if (_leave == null)
+        {
+            _leave = new LeaveWindow(_icon, _nest.Shown == Kind.Squirrel, HideAway, Quit);
+            _leave.FormClosed += (_, _) => _leave = null;
+            _front.Watch(_leave);
+        }
+        BringUp(_leave);
+    }
+
+    /// <summary>Cất mọi cửa sổ, con vật lui ra sau: chỉ thấy ở ngoài desktop, mà vẫn sống và lớn.</summary>
+    void HideAway()
+    {
+        _colors?.Close();
+        _arena?.Close();
+        if (!DesktopOnly) ToggleDesktopOnly();
+        if (_panel is { Visible: true } panel) panel.Close(); // đóng là chỉ ẩn đi
+        _panel?.Reload();
+    }
+
     public void Quit()
     {
         if (!_running) return;
@@ -659,6 +685,7 @@ sealed partial class Keeper : ApplicationContext
 #endif
         _wake.Set();
         _colors?.Close();
+        _leave?.Close();
         _arena?.Close();
         _panel?.Dispose();
         _front.Dispose();

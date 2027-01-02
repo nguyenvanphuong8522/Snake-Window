@@ -304,6 +304,15 @@ static class Bones
         Swing(to, _prop, to, i => i is >= 18 and <= 21 or 25 or 26 ? Plate.Ramp(0.46f, 0.74f, t) : i is >= 14 and <= 17 ? Plate.Ramp(0.62f, 0.95f, t) : i is >= 7 and <= 13 ? Plate.Ramp(0.52f + 0.02f * i - 0.14f, 1, t) : Plate.Ramp(0.48f, 0.88f, t));
     }
 
+    /// <summary>Hạ một chân xuống chống đất ngay dưới người; leg 2 là chân gần, 3 là chân khuất, ahead là trước hông bao xa, part là hạ tới đâu, 0..1.</summary>
+    public static void Plant(Vector2[] to, int leg, float ahead, float part)
+    {
+        var (knee, heel, toe) = leg == 2 ? (18, 19, 25) : (20, 21, 26);
+        var way = to[toe] - to[heel];
+        float turn = MathF.Atan2(way.Y, way.X) * 180 / MathF.PI;
+        Step(to, knee, heel, toe, Vector2.Lerp(to[toe], new(to[0].X + ahead, Ground - 10), part), turn + (2 - turn) * part);
+    }
+
     /// <summary>Dáng nằm giữa a và b, mỗi khúc xương có phần riêng của nó: 0 là a, 1 là b.</summary>
     /// <summary>Đang ngồi mà đứng lên đi: nhổm người dậy trước, chân sau cùng mới nhấc. to đang là dáng đi, from là dáng lúc bắt đầu.</summary>
     public static void StandUp(Vector2[] to, Vector2[] from, float t) =>

@@ -71,7 +71,7 @@ public sealed partial class Snake
     /// <summary>Cả thân nằm duỗi trên sàn. Tìm mãi không được, vì con vật dài gần bằng màn hình, thì vắt lên tường cũng được; con dài nữa thì đè lên thân mình cũng được.</summary>
     bool CanShed(World world)
     {
-        if (_anchored < Count || _bridging || _tight || _coiling || _home || Digesting || Dizzy || Begging) return false;
+        if (_anchored < Count || _bridging || _tight || _coiling || _home || Digesting || Dizzy || Begging || Dodging) return false;
         int to = Math.Clamp((int)Math.Ceiling((_head - _trailBase) / TrailStep), 0, _trail.Count - 1), from = Math.Max(0, (int)((_head - (Count - 1) * _spacing - _trailBase) / TrailStep));
         for (int k = from; k <= to; k++)
         {
