@@ -37,10 +37,12 @@ jobs:
           **Cài đặt:** tải `Snake-Setup.exe` bên dưới rồi chạy. Đang có bản cũ thì nó tự thay bằng bản mới và giữ nguyên dữ liệu nuôi.
 
           **Có gì mới**
-          - Game có thêm tiếng Anh. Bấm nút tròn VI / EN dưới nút loa ở cửa sổ chính để đổi tiếng.
-          - Người mới mở lần đầu thì game tự chọn tiếng theo máy; ai đang chơi vẫn giữ tiếng Việt.
-          - Thư gửi mã 6 số viết theo thứ tiếng bạn đang dùng.
-          - English is here: press the round VI / EN button in the main window.
+          - Có thêm con sóc bay! Nuôi rắn dài tới 2 m là mở khoá. Ai đang nuôi rắn từ trước thì nuôi thêm 0,3 m nữa.
+          - Kéo icon thả vào con sóc, nó ôm lấy gặm như gặm hạt dẻ. Nó còn trèo lên góc màn hình rồi dang người bay xuống.
+          - Sóc càng nuôi lâu đuôi càng xù, lông càng sẫm. Đổi được màu lông và màu khăn.
+          - Vuốt ngang ở đầu cửa sổ chính để chọn con vật muốn nuôi, hoặc bấm vào con đứng bên cạnh.
+          - Sửa lỗi mở lần đầu trên máy mới thì chương trình tự tắt.
+          - New: a flying squirrel! Grow your snake to 2 m to unlock it, or 0.3 m longer if you already had one. Swipe at the top of the main window to switch pets. Also fixed: the app closed itself the first time it was opened on a new PC.
 
           **Lưu ý**
           - Cần Windows 10 hoặc 11 (64-bit), không phải cài thêm gì khác.

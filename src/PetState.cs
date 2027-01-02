@@ -110,6 +110,20 @@ public sealed class Nest
     /// <summary>Mọi con từng nuôi, kể cả những con đang vắng mặt vì đã giảm số lượng.</summary>
     public List<PetState> Snakes { get; set; } = [];
 
+    /// <summary>Con sóc bay, và đang nuôi con nào ngoài màn hình.</summary>
+    public SquirrelState Squirrel { get; set; } = new();
+    [JsonConverter(typeof(JsonStringEnumConverter<Kind>))] public Kind Shown { get; set; }
+
+    /// <summary>Con sóc đã mở khoá chưa; null là bản lưu từ trước khi có khoá. Rắn có gầy đi thì sóc vẫn mở.</summary>
+    public bool? SquirrelOpen { get; set; }
+    /// <summary>Người nuôi rắn từ trước khi có sóc: lúc đó rắn đã dài mấy mét, phải nuôi thêm từ đấy. null là người mới.</summary>
+    public double? SquirrelFrom { get; set; }
+    /// <summary>Rắn phải dài mấy mét thì mở khoá con sóc.</summary>
+    [JsonIgnore] public double SquirrelGoal => SquirrelFrom is { } from && Config.SquirrelUnlock > Config.NewbornSize ? Math.Max(Config.SquirrelUnlock, from + Config.SquirrelMore) : Config.SquirrelUnlock;
+
+    /// <summary>Con rắn này đã lớn sẵn từ trước chứ không phải nuôi lên từ đây: mốc mở khoá tính từ cỡ của nó.</summary>
+    public void StartFrom(PetState snake) => SquirrelFrom = Math.Round(Growth.LengthAt(snake.Grown), 2);
+
     /// <summary>Số con đang có mặt, tính từ đầu danh sách.</summary>
     public int Count { get; set; } = 1;
 
@@ -166,12 +180,24 @@ public sealed class Nest
 
     public static Nest Load()
     {
+        var nest = Open();
+        if (nest.SquirrelOpen == null) // bản lưu từ trước khi có khoá
+        {
+            nest.SquirrelOpen = nest.Squirrel.Hours > 0; // đã nuôi sóc rồi thì thôi, không khoá nữa
+            if (nest.SquirrelOpen == false) nest.StartFrom(nest.Get(0));
+        }
+        if (nest.SquirrelOpen == false) nest.Shown = Kind.Snake;
+        return nest;
+    }
+
+    static Nest Open()
+    {
 #if !TUNE
         Store.Bring();
 #endif
         string from = FilePath;
         var nest = Read(from) ?? Read(from = BackupPath);
-        if (nest == null) return new Nest { Language = Foreign() ? "en" : "vi" };
+        if (nest == null) return new Nest { Language = Foreign() ? "en" : "vi", SquirrelOpen = false };
 #if !TUNE // người làm game thì sửa thoải mái để thử
         var real = SnakePet.Seal.Recall();
         if (nest.Seal == null && real == null || nest.Genuine) return nest;
@@ -207,6 +233,9 @@ public sealed class Nest
             }
             if (nest.Snakes is null || nest.Snakes.Any(s => s is not { Valid: true })) return null;
             nest.Count = Math.Clamp(nest.Count, 1, Most);
+            nest.Squirrel = (nest.Squirrel ?? new()).Tidy();
+            if (!Enum.IsDefined(nest.Shown)) nest.Shown = default;
+            if (nest.SquirrelFrom is { } from && !(double.IsFinite(from) && from >= 0)) nest.SquirrelFrom = null;
             return nest;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return null; }

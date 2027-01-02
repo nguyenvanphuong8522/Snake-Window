@@ -26,6 +26,8 @@ sealed partial class Keeper : ApplicationContext
 
     readonly Nest _nest = Nest.Load();
     readonly List<PetWindow> _pets = [];
+    SquirrelWindow? _squirrel;             // chỉ có khi đang nuôi nó, hoặc bụng nó còn icon chưa tiêu
+    readonly List<Creature> _out = [], _away = []; // đang ở ngoài màn hình; và đang được cất đi
     readonly World _world = new();
     readonly ContextMenuStrip _menu = new();
     readonly NotifyIcon _tray;
@@ -124,10 +126,71 @@ sealed partial class Keeper : ApplicationContext
             _pets.Add(pet);
             Chosen ??= pet;
             GiveSpots();
-            pet.Arrive();
+            if (_nest.Shown == Kind.Snake) pet.Arrive();
         }
+        Muster();
         _sinceLayer = 1;
         _sinceHide = 4; // con vừa tới có thể còn icon trong bụng từ lần trước
+        Wake();
+    }
+
+    /// <summary>Con nào ở ngoài, con nào đang được cất đi.</summary>
+    void Muster()
+    {
+        if (_squirrel == null && (_nest.Shown == Kind.Squirrel || _nest.Squirrel.Belly.Count > 0))
+        {
+            _squirrel = new SquirrelWindow(this, _nest.Squirrel);
+            if (_nest.Shown == Kind.Squirrel) _squirrel.Arrive();
+        }
+        _out.Clear();
+        _away.Clear();
+        (_nest.Shown == Kind.Snake ? _out : _away).AddRange(_pets);
+        if (_squirrel != null) (_nest.Shown == Kind.Squirrel ? _out : _away).Add(_squirrel);
+    }
+
+    public Kind Shown => _nest.Shown;
+    public SquirrelState Squirrel => _nest.Squirrel;
+    public string CreatureStatus => _out.Count > 0 ? _out[0].Status : "";
+    public int? Fur => _squirrel?.Fur;
+
+    /// <summary>Con sóc đã mở khoá chưa.</summary>
+    public bool SquirrelOpen => _nest.SquirrelOpen == true;
+    /// <summary>Con rắn đang dài mấy mét.</summary>
+    public double SnakeLength => Growth.LengthAt(_nest.Get(0).Grown);
+    /// <summary>Phải dài mấy mét thì mở khoá con sóc, và quãng đường tới đó tính từ cỡ nào.</summary>
+    public double SquirrelGoal => _nest.SquirrelGoal;
+    public double SquirrelFrom => _nest.SquirrelFrom ?? Config.NewbornSize;
+
+    /// <summary>Rắn dài tới mốc thì mở khoá con sóc, rồi báo một tiếng.</summary>
+    void FreeSquirrel()
+    {
+        if (SquirrelOpen || SnakeLength < SquirrelGoal) return;
+        _nest.SquirrelOpen = true;
+        Save();
+        _tray.ShowBalloonTip(8000, MainWindow.AppName, Tr("Rắn đã đủ lớn, bạn mở khoá được sóc bay! Mở cửa sổ chính rồi bấm vào con sóc đứng cạnh con rắn để nuôi nó.", "Your snake is big enough: you've unlocked the flying squirrel! Open the main window and click the squirrel next to the snake to raise it."), ToolTipIcon.None);
+        _panel?.Reload();
+    }
+
+    /// <summary>Đổi con đang nuôi ngoài màn hình; step là sang con kế tiếp hay lùi lại. Con kia được cất đi, còn nguyên mọi thứ.</summary>
+    public void Swap(int step)
+    {
+        int kinds = Enum.GetValues<Kind>().Length;
+        var next = (Kind)(((int)_nest.Shown + step + kinds) % kinds);
+        if (Locked || next == Kind.Squirrel && !SquirrelOpen) return;
+        _colors?.Close();
+        foreach (var pet in _out) pet.PutAway();
+        _nest.Shown = next;
+        bool fresh = _squirrel == null;
+        Muster();
+        foreach (var pet in _out)
+        {
+            if (!(fresh && pet == _squirrel)) pet.Arrive();
+            if (_hidden) pet.Visible = false;
+        }
+        GiveSpots();
+        _sinceLayer = 1;
+        HideIcons();
+        Save();
         Wake();
     }
 
@@ -146,7 +209,7 @@ sealed partial class Keeper : ApplicationContext
     {
         _nest.Resting = !_nest.Resting;
         GiveSpots();
-        foreach (var pet in _pets) pet.Snake.Rest(_nest.Resting);
+        foreach (var pet in _out) pet.Rest(_nest.Resting);
         Save();
         Wake();
     }
@@ -179,14 +242,14 @@ sealed partial class Keeper : ApplicationContext
                 _mark.CreateHandle(new CreateParams { Style = unchecked((int)0x80000000), ExStyle = Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE });
                 PetWindow.Layer(_mark.Handle, true);
             }
-            foreach (var pet in _pets)
+            foreach (var pet in _out)
             {
-                var (raised, covered) = DesktopScanner.Look(_mark.Handle, pet.Snake.Nodes);
+                var (raised, covered) = DesktopScanner.Look(_mark.Handle, pet.Body);
                 behind &= !raised;
-                _covered &= covered && pet.Snake.Mode != Mode.Held;
+                _covered &= covered && !pet.Held;
             }
         }
-        foreach (var pet in _pets) pet.Layer(behind);
+        foreach (var pet in _out) pet.Layer(behind);
     }
 
     public bool Sound => _nest.Sound;
@@ -219,15 +282,21 @@ sealed partial class Keeper : ApplicationContext
     public void ToggleSound()
     {
         _nest.Sound = !_nest.Sound;
-        if (_nest.Sound) Hiss.Play(); // cho nghe thử luôn
-        else Hiss.Stop();
+        // Bật thì cho nghe thử luôn.
+        if (!_nest.Sound) Hiss.Stop();
+        else if (_nest.Shown == Kind.Snake) Hiss.Play();
+        else
+        {
+            Squeak.Hold(true);
+            Squeak.Play(Noise.Huh);
+        }
         Save();
     }
 
     public void Wake()
     {
         _idle = _asleep = false;
-        foreach (var pet in _pets) pet.Idle = false;
+        foreach (var pet in _out) pet.Idle = false;
         _wake.Set();
     }
 
@@ -266,7 +335,9 @@ sealed partial class Keeper : ApplicationContext
         _frames++;
         if (Locked) return;
 
-        foreach (var pet in _pets) pet.Live(dt);
+        foreach (var pet in _out) pet.Live(dt);
+        foreach (var pet in _away) pet.Away(dt, _world);
+        FreeSquirrel();
         _sinceSave += dt;
         if (_sinceSave >= 60) Save();
         _sinceRank += dt;
@@ -293,14 +364,15 @@ sealed partial class Keeper : ApplicationContext
         if (_sinceCheck >= 1)
         {
             _sinceCheck = 0;
-            if (_pets.All(p => p.Snake is { Biting: false, Mode: not (Mode.Eating or Mode.Held), Molt: not (Molt.Rub or Molt.Out) })) Numbers.Use();
+            if (_pets.All(p => !p.Busy) && _out.All(p => !p.Busy)) Numbers.Use();
             CheckFullscreen();
-            _audible = _nest.Sound && (Config.HissVolume > 0 || Config.ThudVolume > 0) && !_hidden && !_asleep && !_covered && Away() < 120;
+            _audible = _nest.Sound && (Config.HissVolume > 0 || Config.ThudVolume > 0 || Config.SqueakVolume > 0) && !_hidden && !_asleep && !_covered && Away() < 120;
             Hiss.Hold(_audible);
             Thud.Hold(_audible);
+            Squeak.Hold(_audible && _nest.Shown == Kind.Squirrel);
             GiveSpots();
             _front.Settle();
-            if (!_hidden) foreach (var pet in _pets) pet.StayInLayer();
+            if (!_hidden) foreach (var pet in _out) pet.StayInLayer();
         }
         _sinceHide += dt;
         if (_sinceHide >= 4) HideIcons(); // icon có thể vừa được sắp xếp lại
@@ -317,14 +389,14 @@ sealed partial class Keeper : ApplicationContext
 
         // Từ ba con trở lên thì chia nhau vẽ xen kẽ cho nhẹ; không thưa hơn một phần ba nhịp màn hình kẻo giật.
         int busy = 0;
-        foreach (var pet in _pets) if (!pet.Idle) busy++;
+        foreach (var pet in _out) if (!pet.Idle) busy++;
         int turns = Math.Clamp((busy + 1) / 2, 1, 3);
         bool idle = true, asleep = true;
-        for (int i = 0; i < _pets.Count; i++)
+        for (int i = 0; i < _out.Count; i++)
         {
-            _pets[i].Frame(dt, _world, (_frames + i) % turns == 0);
-            idle &= _pets[i].Idle;
-            asleep &= _pets[i].Snake.Asleep;
+            _out[i].Frame(dt, _world, (_frames + i) % turns == 0);
+            idle &= _out[i].Idle;
+            asleep &= _out[i].Asleep;
         }
         (_idle, _asleep) = (idle || _covered, asleep); // không ai thấy thì chạy thưa cho nhẹ máy
     }
@@ -335,7 +407,7 @@ sealed partial class Keeper : ApplicationContext
         bool full = Locked || _arena != null || SHQueryUserNotificationState(out int state) == 0 && state is 2 or 3 or 4;
         if (full == _hidden) return;
         _hidden = full;
-        foreach (var pet in _pets) pet.Visible = !full;
+        foreach (var pet in _out) pet.Visible = !full;
     }
 
     /// <summary>Đang bắt cập nhật: cả đàn ẩn đi, đứng yên, không lớn thêm.</summary>
@@ -348,6 +420,7 @@ sealed partial class Keeper : ApplicationContext
         _arena?.Close();
         Hiss.Hold(false);
         Thud.Hold(false);
+        Squeak.Hold(false);
         DesktopIcons.ShowAll();
         CheckFullscreen();
     }
@@ -364,13 +437,13 @@ sealed partial class Keeper : ApplicationContext
 
     // ------------------------------------------------------------------ icon đang bị ăn
 
-    public bool IsEaten(DesktopIcon icon) => _pets.Any(p => p.Meals.Any(m => m.Name == icon.Name));
+    public bool IsEaten(DesktopIcon icon) => _out.Concat(_away).Any(p => p.Meals.Any(m => m.Name == icon.Name));
 
     /// <summary>Giấu đúng những icon đang ở trong bụng cả đàn; những cái khác hiện lại.</summary>
     public void HideIcons()
     {
         _sinceHide = 0;
-        DesktopIcons.Hide([.. _pets.SelectMany(p => p.Meals)]);
+        DesktopIcons.Hide([.. _pets.SelectMany(p => p.Meals), .. _squirrel?.Meals ?? []]);
     }
 
     // ------------------------------------------------------------------ cửa sổ
@@ -423,7 +496,7 @@ sealed partial class Keeper : ApplicationContext
     /// <summary>Cửa sổ vừa vượt lên lớp trên cùng thì rắn lại đứng trên nó.</summary>
     void Climb()
     {
-        foreach (var pet in _pets) pet.StayInLayer();
+        foreach (var pet in _out) pet.StayInLayer();
     }
 
     // ------------------------------------------------------------------ xếp hạng
@@ -471,6 +544,13 @@ sealed partial class Keeper : ApplicationContext
     public async Task<(bool Kept, string? Trouble)> Rename(string typed)
     {
         string name = Ranking.Tidy(typed);
+        if (_nest.Shown == Kind.Squirrel) // tên con sóc chỉ để ở máy này
+        {
+            if (name != (_nest.Squirrel.Name ?? "") && !Ranking.IsName(name)) return (false, Cloud.Explain("name"));
+            _nest.Squirrel.Name = name.Length > 0 ? name : null;
+            Save();
+            return (true, null);
+        }
         if (name == RankName) return (true, null);
         if (!Ranking.IsName(name)) return (false, Cloud.Explain("name"));
         _nest.RankName = name;
@@ -492,7 +572,7 @@ sealed partial class Keeper : ApplicationContext
         if (_nest.Introduced) return;
         _nest.Introduced = true;
         Save();
-        _tray.ShowBalloonTip(6000, MainWindow.AppName, (_nest.DesktopOnly ? Tr("Rắn vẫn ở ngoài desktop, bấm Win + D để xem.", "Your snake is still on the desktop, press Win + D to see it.") : Tr("Rắn vẫn ở ngoài màn hình.", "Your snake is still out on the screen.")) + Tr(" Bấm icon này để mở lại cửa sổ.", " Click this icon to open the window again."), ToolTipIcon.None);
+        _tray.ShowBalloonTip(6000, MainWindow.AppName, (_nest.DesktopOnly ? Tr("Con vật vẫn ở ngoài desktop, bấm Win + D để xem.", "Your pet is still on the desktop, press Win + D to see it.") : Tr("Con vật vẫn ở ngoài màn hình.", "Your pet is still out on the screen.")) + Tr(" Bấm icon này để mở lại cửa sổ.", " Click this icon to open the window again."), ToolTipIcon.None);
     }
 
     /// <summary>Mở cửa sổ nhỏ chọn màu cho con đang xem; nó đổi màu theo ngay trong lúc chọn.</summary>
@@ -500,11 +580,14 @@ sealed partial class Keeper : ApplicationContext
     {
         if (_colors != null) { _colors.Activate(); return; }
         var pet = Chosen;
-        var window = _colors = new ColorWindow(pet.State.SnakeColor, SnakePainter.NaturalColor, color =>
+        var squirrel = _nest.Shown == Kind.Squirrel ? _squirrel : null;
+        var window = _colors = new ColorWindow(squirrel == null ? pet.State.SnakeColor : _nest.Squirrel.Fur, squirrel == null ? SnakePainter.NaturalColor : SquirrelPainter.NaturalFur, color =>
         {
-            pet.TryColor(color);
+            if (squirrel == null) pet.TryColor(color);
+            else squirrel.Dress(color);
             _panel?.Reload();
         });
+        if (squirrel != null) window.Text = Tr("Màu lông sóc", "Fur color");
         var at = Cursor.Position;
         var area = Screen.FromPoint(at).WorkingArea;
         window.Location = new Point(Math.Clamp(at.X - window.Width / 2, area.Left, area.Right - window.Width),
@@ -512,7 +595,12 @@ sealed partial class Keeper : ApplicationContext
         window.FormClosed += (_, _) =>
         {
             _colors = null;
-            if (window.Accepted(out var color)) { pet.State.SnakeColor = color; Save(); }
+            if (window.Accepted(out var color))
+            {
+                if (squirrel == null) pet.State.SnakeColor = color;
+                else _nest.Squirrel.Fur = color;
+                Save();
+            }
             window.Dispose();
         };
         window.Show();
@@ -521,8 +609,23 @@ sealed partial class Keeper : ApplicationContext
     public void UseColor(int? color)
     {
         _colors?.Close();
-        Chosen.State.SnakeColor = color;
-        Chosen.TryColor(color);
+        if (_nest.Shown == Kind.Squirrel)
+        {
+            _nest.Squirrel.Fur = color;
+            _squirrel?.Dress(color);
+        }
+        else
+        {
+            Chosen.State.SnakeColor = color;
+            Chosen.TryColor(color);
+        }
+        Save();
+    }
+
+    public void UseScarf(int? color)
+    {
+        _nest.Squirrel.Scarf = color;
+        _squirrel?.Dress(_squirrel.Fur);
         Save();
     }
 
@@ -537,6 +640,7 @@ sealed partial class Keeper : ApplicationContext
     {
         _sinceSave = 0;
         foreach (var pet in _pets) pet.Remember();
+        _squirrel?.Remember();
         if (_nest.Save() || _saveFailed) return;
         _saveFailed = true; // chỉ báo một lần
         _tray.ShowBalloonTip(8000, MainWindow.AppName, Tr("Không lưu được dữ liệu nuôi rắn: thư mục chứa Snake.exe không cho ghi file.", "Couldn't save your snake: the folder with Snake.exe doesn't allow writing files."), ToolTipIcon.Warning);
@@ -559,8 +663,11 @@ sealed partial class Keeper : ApplicationContext
             pet.Remember();
             pet.Depart();
         }
+        _squirrel?.Remember();
+        _squirrel?.Depart();
         Hiss.Hold(false);
         Thud.Hold(false);
+        Squeak.Hold(false);
         Hiss.Stop();
         DesktopIcons.ShowAll();
         _nest.Save();

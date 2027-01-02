@@ -4,9 +4,9 @@ namespace SnakePet;
 
 /// <summary>
 /// Bản cài từ Microsoft Store vẫn là đúng file Snake.exe này, chỉ nằm trong một gói. Khác ở chỗ: thư mục cài không ghi được và đổi tên
-/// sau mỗi lần cập nhật, nên con rắn nằm ở thư mục riêng của gói; và bản mới thì Store lo, app không được tự tải.
+/// sau mỗi lần cập nhật, nên con rắn nằm ở thư mục riêng của gói; và bản mới thì phải lấy qua Store (xem Store.News.cs), app không được tự tải.
 /// </summary>
-static class Store
+static partial class Store
 {
     /// <summary>Tên gói; null là bản cài bằng Snake-Setup.exe hay chạy thẳng.</summary>
     internal static string? Family = Ask();

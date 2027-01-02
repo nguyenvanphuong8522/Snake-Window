@@ -2,7 +2,7 @@ using System.Diagnostics;
 
 namespace SnakePet;
 
-/// <summary>Xem trên GitHub đã có bản mới chưa. Hỏi mỗi lần mở cửa sổ chính, và không gửi đi thông tin gì về người chơi.</summary>
+/// <summary>Xem trên GitHub, hay Microsoft Store nếu cài từ đó, đã có bản mới chưa. Hỏi mỗi lần mở cửa sổ chính, và không gửi đi thông tin gì về người chơi.</summary>
 static class Release
 {
     internal static string Home = "https://github.com/nguyenvanphuong8522/Snake-Window/releases/latest";
@@ -10,13 +10,15 @@ static class Release
     static Task<Version?>? _asked;
     static long _askedAt;
     static volatile bool _failed; // lần hỏi gần nhất không nối được
+    static long _quiet; // chưa tới lúc này thì đừng nhắc
 
     /// <summary>
     /// Số của bản mới hơn bản đang chạy; null là đang mới nhất rồi, hoặc không hỏi được. Con rắn hay chạy suốt mấy ngày,
-    /// nên hỏi một lần lúc bật máy là chưa đủ. eager là người chơi vừa bấm nút nên hỏi lại sớm hơn. Chỉ gọi từ luồng giao diện.
+    /// nên hỏi một lần lúc bật máy là chưa đủ. Store không nói số nên trả về luôn số của bản đang chạy. eager là người chơi vừa bấm nút nên hỏi lại sớm hơn. Chỉ gọi từ luồng giao diện.
     /// </summary>
     public static Task<Version?> Newer(bool eager = false)
     {
+        if (Environment.TickCount64 < _quiet) return Task.FromResult<Version?>(null);
         bool known = _asked is { IsCompleted: false } or { IsCompletedSuccessfully: true, Result: not null };
         if (_asked != null && (known || Environment.TickCount64 - _askedAt < (eager || _failed ? Math.Min(AskEvery, 5000) : AskEvery))) return _asked;
         _askedAt = Environment.TickCount64;
@@ -26,12 +28,26 @@ static class Release
     /// <summary>Bản đó không tải được từ GitHub: coi như chưa có, lát nữa hỏi lại.</summary>
     public static void Forget() => (_asked, _askedAt, _failed) = (Task.FromResult<Version?>(null), Environment.TickCount64, false);
 
+    /// <summary>Người chơi muốn để sau: một ngày nữa hãy nhắc lại. Chỉ có ở bản Store, Store thế nào rồi cũng tự cập nhật.</summary>
+    public static void Later()
+    {
+        Forget();
+        _quiet = Environment.TickCount64 + 24 * 3600_000;
+    }
+
     static async Task<Version?> Look()
     {
 #if TUNE
         return await Task.FromResult<Version?>(null);
 #else
-        if (Store.Here) return null; // Microsoft Store tự cập nhật, và không cho game tự tải bản mới
+        if (Store.Here)
+            try
+            {
+                bool news = await Store.HasNews();
+                _failed = false;
+                return news ? Numbers.Mine : null;
+            }
+            catch (Exception e) when (e is System.Runtime.InteropServices.COMException or TimeoutException) { _failed = true; return null; }
         try
         {
             // Trang "latest" chuyển hướng sang .../tag/v1.2.3: chỉ cần đọc địa chỉ đó, không phải tải trang.

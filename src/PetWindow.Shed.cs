@@ -1,7 +1,7 @@
 namespace SnakePet;
 
 /// <summary>Khi nào thì lột da, và giữ lớp da cũ còn nằm trên màn hình.</summary>
-sealed unsafe partial class PetWindow
+sealed partial class PetWindow
 {
     HuskWindow? _husk;
     bool _shedNow; // bấm thử trong bảng chỉnh số
@@ -32,6 +32,7 @@ sealed unsafe partial class PetWindow
             _husk.FormClosed += (sender, _) => { if (sender == _husk) _husk = null; };
             Snake.Cloud = 0;
             _husk.Show();
+            if (!Visible) _husk.Visible = false; // đang nuôi con khác
             StayInLayer();
             _keeper.Shed(this);
         }
@@ -50,8 +51,7 @@ sealed unsafe partial class PetWindow
         (_husk, _under) = (null, false);
     }
 
-    /// <summary>Cửa sổ khác cũng có thể tự chen lên trên hay xuống dưới, nên thỉnh thoảng phải đứng lại đúng lớp.</summary>
-    public void StayInLayer()
+    public override void StayInLayer()
     {
         if (_husk is not { IsDisposed: false } husk) { Layer(_hwnd, _behind); return; }
         // Còn chui ra thì lớp da phủ lên con rắn, ra rồi thì con rắn đi đè lên lớp da.

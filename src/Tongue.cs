@@ -1,5 +1,5 @@
 global using static SnakePet.Tongue;
-using System.Globalization;
+using System.Runtime.InteropServices;
 using Microsoft.Win32;
 
 namespace SnakePet;
@@ -20,12 +20,19 @@ static class Tongue
     /// </summary>
     public static bool Foreign()
     {
-        string[] signs = [CultureInfo.CurrentUICulture.Name, CultureInfo.CurrentCulture.Name, .. InputLanguage.InstalledInputLanguages.Cast<InputLanguage>().Select(l => l.Culture.Name)];
+        // Game chạy không kèm bộ dữ liệu văn hoá của .NET (InvariantGlobalization), đụng tới CultureInfo của một thứ tiếng là văng, nên hỏi thẳng Windows bằng mã số.
+        string[] signs = [Name(GetUserDefaultUILanguage()), Name(GetUserDefaultLangID()), .. InputLanguage.InstalledInputLanguages.Cast<InputLanguage>().Select(l => Name((int)(l.Handle & 0xFFFF)))];
         string? country = null;
         try { using var key = Registry.CurrentUser.OpenSubKey(@"Control Panel\International\Geo"); country = key?.GetValue("Name") as string; }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException) { }
         return Foreign(signs, country, TimeZoneInfo.Local.Id);
     }
+
+    /// <summary>Mười bit cuối trong mã ngôn ngữ của Windows là thứ tiếng, phần còn lại là vùng.</summary>
+    static string Name(int language) => (language & 0x3FF) switch { 0x2A => "vi", 0x1E => "th", 0x21 => "id", 0x53 => "km", 0x54 => "lo", _ => "" };
+
+    [DllImport("kernel32")] static extern ushort GetUserDefaultUILanguage();
+    [DllImport("kernel32")] static extern ushort GetUserDefaultLangID();
 
     /// <summary>Giờ Hà Nội dùng chung với Thái Lan, Indonesia, Campuchia và Lào, nên múi giờ chỉ tính khi không có dấu hiệu của mấy nước đó.</summary>
     internal static bool Foreign(string[] languages, string? country, string zone)

@@ -48,6 +48,8 @@ sealed partial class Keeper
             var state = _nest.Snakes[0] = save.ToState();
             if (mine.Same(save)) (state.ShedGrown, state.Skins, state.Belly) = (kept.ShedGrown, kept.Skins, kept.Belly); // vẫn con ấy; bộ da và đồ trong bụng chỉ có ở máy này
             (_nest.RankKey, _nest.RankName) = (save.RankKey, save.RankName ?? _nest.RankName);
+            // Đưa rắn đã lớn ở máy khác về thì cũng phải nuôi thêm một đoạn mới mở khoá sóc. Đăng nhập lại nhiều lần thì mốc vẫn đứng yên.
+            if (!SquirrelOpen && (SnakeLength >= SquirrelGoal || SnakeLength < SquirrelFrom)) _nest.StartFrom(state);
             Replace();
         }
         // Con không nuôi nữa thì cũng không đứng trên bảng xếp hạng nữa.

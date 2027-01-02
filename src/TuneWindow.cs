@@ -107,7 +107,7 @@ sealed partial class TuneWindow : Form
         {
             _ageName = new Label { TextAlign = ContentAlignment.MiddleLeft, Bounds = new Rectangle(Px(12), Px(8), Px(190), Px(24)) };
             _age = new TrackBar { AutoSize = false, TickStyle = TickStyle.None, Minimum = 10, Maximum = 160, Bounds = new Rectangle(Px(202), Px(8), Px(240), Px(24)), AccessibleName = "Rắn thử dài mấy mét" };
-            _age.ValueChanged += (_, _) => { if (!_filling) { _keeper.Chosen.Mature(_age.Value / 10.0); ShowAge(); } };
+            _age.ValueChanged += (_, _) => { if (!_filling) { if (_keeper.Nibbler is { } pet) pet.Trial = (_age.Value - 10) / 150.0 * Config.SquirrelOldAt; else _keeper.Chosen.Mature(_age.Value / 10.0); ShowAge(); } };
             _age.MouseWheel += Roll;
             foot.Controls.AddRange([_ageName, _age]);
         }
@@ -125,7 +125,7 @@ sealed partial class TuneWindow : Form
         if (!server)
         {
             foreach (var (name, size) in new[] { ("Ăn icon nhỏ", 32), ("Ăn icon vừa", 48), ("Ăn icon to", 96) }) Add(name, 100, 38, () => Taste(size));
-            Add("Tiêu hết ngay", 106, 38, () => { _keeper.Chosen.Snake.Digest(100000); Say("Bụng đã rỗng."); });
+            Add("Tiêu hết ngay", 106, 38, () => { _keeper.Chosen.Snake.Digest(100000); _keeper.Nibbler?.Squirrel.Digest(100000); Say("Bụng đã rỗng."); });
             x = Px(12);
         }
         Add("Về số trong mã nguồn", 160, top, Undo);
@@ -133,6 +133,7 @@ sealed partial class TuneWindow : Form
         if (!server) Add("Lột da ngay", 106, top, () => { _keeper.Chosen.ShedNow(); Say("Da đục dần trong 4 giây, rồi nó xuống sàn lột."); });
         x = Px(12);
         _send = Add(server ? "Đưa lên máy chủ" : "Gửi cho người chơi", 326, top + 34, Send);
+        if (!server) Add("Khoá sóc lại", 106, top + 34, () => { _keeper.LockSquirrel(); Fill(); Say($"Đã khoá sóc. Kéo thanh \"Rắn thử dài\" tới {Growth.Written(_keeper.SquirrelGoal)} là nó mở ra."); });
         _say = new Label
         {
             Bounds = new Rectangle(Px(12), Px(top + 68), Px(446), Px(24)), ForeColor = Color.FromArgb(112, 122, 110),
@@ -181,7 +182,7 @@ sealed partial class TuneWindow : Form
         Roll(this, e);
     }
 
-    void Taste(int size) => Say(_keeper.Chosen.Taste(size) ? "Đang ăn icon giả, icon ngoài desktop không bị đụng tới." : "Đang ăn dở hoặc no rồi. Bấm \"Tiêu hết ngay\" rồi thử lại.");
+    void Taste(int size) => Say((_keeper.Nibbler?.Taste(size) ?? _keeper.Chosen.Taste(size)) ? "Đang ăn icon giả, icon ngoài desktop không bị đụng tới." : "Đang ăn dở hoặc no rồi. Bấm \"Tiêu hết ngay\" rồi thử lại.");
 
     void Take(Row row, double value)
     {
@@ -231,6 +232,14 @@ sealed partial class TuneWindow : Form
     {
         if (_age == null || _ageName == null) return;
         _filling = true;
+        if (_keeper.Nibbler is { } pet)
+        {
+            double hours = pet.Trial ?? pet.State.Grown;
+            _age.Value = 10 + (int)Math.Round(150 * SquirrelState.AgeAt(hours));
+            _ageName.Text = $"Xem thử sóc nuôi {hours:0} giờ";
+            _filling = false;
+            return;
+        }
         double metres = Growth.LengthAt(_keeper.Chosen.State.Grown);
         _age.Value = Math.Clamp((int)Math.Round(metres * 10), _age.Minimum, _age.Maximum);
         _ageName.Text = $"Rắn thử dài {Growth.Written(metres)}";
@@ -241,6 +250,7 @@ sealed partial class TuneWindow : Form
     {
         foreach (var r in _rows) r.Value = r.Written;
         if (!_server) _keeper.Chosen.Refit();
+        if (!_server && _keeper.Nibbler is { } pet) pet.Trial = null;
         Fill();
         Say("Đã về các số trong mã nguồn.");
     }
@@ -291,6 +301,18 @@ sealed partial class TuneWindow : Form
 sealed partial class Keeper
 {
     TuneWindow? _tuner, _judge; // số của app, và luật đấu trường ở máy chủ
+    /// <summary>Con sóc, nếu nó đang ở ngoài màn hình.</summary>
+    public SquirrelWindow? Nibbler => _nest.Shown == Kind.Squirrel ? _squirrel : null;
+
+    /// <summary>Khoá con sóc lại để thử lúc mở khoá; sóc đang nuôi thì còn nguyên.</summary>
+    public void LockSquirrel()
+    {
+        if (_nest.Shown == Kind.Squirrel) Swap(1);
+        (_nest.SquirrelOpen, _nest.SquirrelFrom) = (false, null);
+        if (SnakeLength >= Config.SquirrelUnlock) _nest.StartFrom(_nest.Get(0)); // rắn thử đã quá mốc thì coi như người chơi cũ
+        Save();
+        _panel?.Reload();
+    }
 
     void ShowTuner(bool server)
     {
@@ -309,24 +331,41 @@ sealed partial class Keeper
     }
 }
 
-sealed unsafe partial class PetWindow
+sealed unsafe partial class SquirrelWindow
+{
+    /// <summary>Như của con rắn: một icon vẽ tạm, không tính là một bữa.</summary>
+    public bool Taste(float size)
+    {
+        if (!Squirrel.Feed(Squirrel.Out(new(70, 60)), size)) return false;
+        (_icon, _bitten, _swallowed) = (size, 0, true);
+        _painter.Food?.Dispose();
+        _painter.Food = PetWindow.Sample();
+        _keeper.Wake();
+        return true;
+    }
+}
+
+sealed partial class PetWindow
 {
     /// <summary>Cho ăn một icon vẽ tạm. Không giấu icon nào ngoài desktop, cũng không tính là một bữa.</summary>
     public bool Taste(float size)
     {
         if (!Snake.Feed(Snake.Nodes[6], size)) return false;
-        var picture = new Bitmap(128, 128);
-        using (var g = Graphics.FromImage(picture))
-        {
-            g.FillRectangle(Brushes.White, 20, 6, 88, 116);
-            g.DrawRectangle(Pens.Gray, 20, 6, 88, 116);
-            for (int i = 0; i < 6; i++) g.FillRectangle(Brushes.SteelBlue, 34, 24 + i * 15, 60, 6);
-        }
         _painter.Food?.Dispose();
-        _painter.Food = picture;
+        _painter.Food = Sample();
         _swallowed = true;
         _keeper.Wake();
         return true;
+    }
+
+    public static Bitmap Sample()
+    {
+        var picture = new Bitmap(128, 128);
+        using var g = Graphics.FromImage(picture);
+        g.FillRectangle(Brushes.White, 20, 6, 88, 116);
+        g.DrawRectangle(Pens.Gray, 20, 6, 88, 116);
+        for (int i = 0; i < 6; i++) g.FillRectangle(Brushes.SteelBlue, 34, 24 + i * 15, 60, 6);
+        return picture;
     }
 
     /// <summary>Cho con vật dài chừng này mét.</summary>

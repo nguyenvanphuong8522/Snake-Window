@@ -8,6 +8,21 @@ namespace SnakePet;
 /// </summary>
 static class Config
 {
+    // Con sóc
+    [Tune("Con sóc", "Rắn dài mấy mét thì mở khoá", 1, 5, 0.1)] public static float SquirrelUnlock = 2f; // nuôi suông chừng 28 giờ; 1 là mở sẵn từ đầu. Đã mở rồi thì không khoá lại
+    [Tune("Con sóc", "Người cũ nuôi thêm mấy mét nữa", 0, 3, 0.1)] public static float SquirrelMore = 0.3f; // ai nuôi rắn từ trước khi có sóc thì tính thêm từ cỡ lúc cập nhật, không được mở luôn
+    [Tune("Con sóc", "Cỡ ban đầu", 0.5, 2, 0.05)] public static float SquirrelSize = 0.5f; // 1 là cỡ gốc, lớn dần tới 1,7 lần cỡ này
+    [Tune("Con sóc", "Nuôi mấy giờ thì già hẳn", 5, 500, 5)] public static float SquirrelOldAt = 100f; // mỗi bữa ăn tính thêm một phần tư giờ
+    [Tune("Con sóc", "Rón rén mỗi giây mấy bước", 0.4, 6, 0.1)] public static float SquirrelSteps = 0.8f;
+    [Tune("Con sóc", "Bước dài cỡ nào", 0.6, 1.8, 0.05)] public static float SquirrelStride = 1.8f;
+    [Tune("Con sóc", "Đi về ngủ thì nhanh gấp mấy", 1, 4, 0.1)] public static float SquirrelHurry = 1.8f; // lúc đi về chỗ ngủ
+    [Tune("Con sóc", "Mang đồ ăn chạy nhanh cỡ nào", 0.5, 2.5, 0.1)] public static float SquirrelDash = 1.3f;
+    [Tune("Con sóc", "Nhấc chân cao cỡ nào", 0, 1.6, 0.05)] public static float SquirrelLift = 1.6f;
+    [Tune("Con sóc", "Đi mấy giây thì ngó ra sau", 3, 60, 1)] public static float SquirrelPeek = 14f;
+    [Tune("Con sóc", "Hay bay ngang cỡ nào (0: thôi)", 0, 0.42, 0.02)] public static float SquirrelFly = 0.42f;
+    [Tune("Con sóc", "Thả tay cao cỡ nào thì tự bay", 0, 1000, 20)] public static float SquirrelGlideHeight = 200f; // pixel từ chân nó xuống chỗ đứng bên dưới; thấp hơn thì rơi
+    [Tune("Con sóc", "Ném mạnh cỡ nào thì rơi", 200, 3000, 50)] public static float SquirrelGlideThrow = 700f; // pixel mỗi giây
+
     // Lớn lên
     [Tune("Lớn lên (máy chủ cũng dùng, phải ra bản mới)", "Cỡ lúc mới nở", 0.4, 3, 0.05)] public static double NewbornSize = 1;      // 1 là cỡ chuẩn
     [Tune("Lớn lên (máy chủ cũng dùng, phải ra bản mới)", "Dài tới mấy mét thì thôi dày thêm", 1, 5, 0.05)] public static double AdultSize = 5;
@@ -73,6 +88,7 @@ static class Config
     [Tune("Âm thanh", "Tiếng xì khi thè lưỡi to cỡ nào (0 là tắt)", 0, 1, 0.01)] public static float HissVolume = 0.01f;
     [Tune("Âm thanh", "Kiểu xì: 0 êm, 1 gắt, 2 trầm", 0, 2, 1)] public static int HissKind = 1;
     [Tune("Âm thanh", "Tiếng va đập to cỡ nào (0 là tắt)", 0, 1, 0.01)] public static float ThudVolume = 0.5f; // cú mạnh nhất
+    [Tune("Âm thanh", "Tiếng của con sóc to cỡ nào (0 là tắt)", 0, 1, 0.01)] public static float SqueakVolume = 0.3f;
 
     /// <summary>Địa chỉ máy chủ xếp hạng (thư mục server). Để trống thì trò chơi không có phần xếp hạng.</summary>
     public static string RankServer = "https://ran.nvphuong.io.vn";

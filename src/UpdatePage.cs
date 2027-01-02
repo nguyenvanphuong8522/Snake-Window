@@ -1,6 +1,7 @@
 namespace SnakePet;
 
-/// <summary>Trang chắn cả cửa sổ chính khi có bản mới: tự tải, tự cài rồi mở lại, không có nút quay lại. Nút bấm chỉ để dành cho lúc trục trặc.</summary>
+/// <summary>Trang chắn cả cửa sổ chính khi có bản mới: tự tải, tự cài rồi mở lại, không có nút quay lại. Nút bấm chỉ để dành cho lúc trục trặc.
+/// Bản cài từ Microsoft Store thì khác: người chơi bấm mới cập nhật, Store lo việc tải và cài, và được để sau.</summary>
 sealed class UpdatePage : Panel
 {
     readonly Keeper _keeper;
@@ -21,18 +22,24 @@ sealed class UpdatePage : Panel
         DoubleBuffered = true;
         BackColor = RankPage.Paper;
         ForeColor = RankPage.Ink;
-        _head = new Label { Text = Tr($"Có bản mới {latest}", $"Version {latest} is here"), ForeColor = RankPage.Ink, TextAlign = ContentAlignment.MiddleCenter };
+        _head = new Label { Text = Store.Here ? Tr("Có bản mới", "A new version is here") : Tr($"Có bản mới {latest}", $"Version {latest} is here"), ForeColor = RankPage.Ink, TextAlign = ContentAlignment.MiddleCenter };
         _text = new Label { ForeColor = RankPage.Faint, TextAlign = ContentAlignment.TopCenter };
         _again.Tick += async (_, _) => await Go();
         _go = new Pill { Text = Tr("Cập nhật ngay", "Update now"), Fill = RankPage.Leaf, ForeColor = Color.White };
         _go.Click += async (_, _) => await Go();
-        _web = new Pill { Text = Tr("Tải bằng trình duyệt", "Download in browser"), Fill = RankPage.Track, ForeColor = RankPage.Ink, Visible = false };
+        _web = new Pill { Text = Store.Here ? Tr("Để sau", "Later") : Tr("Tải bằng trình duyệt", "Download in browser"), Fill = RankPage.Track, ForeColor = RankPage.Ink, Visible = Store.Here };
         _web.Click += (_, _) =>
         {
+            if (Store.Here)
+            {
+                Release.Later();
+                if (FindForm() is MainWindow window) window.BeginInvoke(window.GoHome);
+                return;
+            }
             _again.Stop();
             Say(Release.Browse() ? Tr("Tải xong thì chạy Snake-Setup.exe để cập nhật.", "When it's downloaded, run Snake-Setup.exe to update.") : Tr("Không mở được trình duyệt.", "Couldn't open the browser."));
         };
-        _quit = new Pill { Text = Tr("Thoát", "Exit"), Fill = RankPage.Track, ForeColor = RankPage.Ink };
+        _quit = new Pill { Text = Tr("Thoát", "Exit"), Fill = RankPage.Track, ForeColor = RankPage.Ink, Visible = !Store.Here };
         _quit.Click += (_, _) => BeginInvoke(_keeper.Quit);
         Controls.AddRange([_scene, _head, _text, _go, _web, _quit]);
         Arrange(k);
@@ -43,6 +50,7 @@ sealed class UpdatePage : Panel
     /// <summary>Tự bắt đầu cập nhật; lần trước đã tự cài mà không được thì để người chơi bấm.</summary>
     public void Begin()
     {
+        if (Store.Here) { Say(Tr("Microsoft Store sẽ tải và cài bản mới.\nRắn của bạn vẫn giữ nguyên.", "Microsoft Store will download and install it.\nYour snake stays just as it is.")); return; }
         if (!Release.Tried(_latest)) { _ = Go(); return; }
         _web.Visible = true;
         Say(Tr("Lần trước chưa cài được bản mới.\nBạn thử lại, hoặc tải về rồi tự chạy.", "The last update didn't install.\nTry again, or download it and run it yourself."), true);
@@ -80,6 +88,7 @@ sealed class UpdatePage : Panel
     {
         if (_busy) return;
         _busy = true;
+        if (Store.Here) { await GoStore(); return; }
         _again.Stop();
         _go.Text = Tr("Đang tải…", "Downloading…");
         _go.Enabled = _web.Visible = false;
@@ -109,6 +118,28 @@ sealed class UpdatePage : Panel
         _go.Enabled = _web.Visible = true;
         Say(error == Release.Trouble.Install ? Tr("Chưa cài được bản mới.\nBạn thử lại, hoặc tải về rồi tự chạy.", "The new version didn't install.\nTry again, or download it and run it yourself.") : Tr("Chưa tải được bản mới, bạn xem lại mạng nhé.\nLát nữa app tự thử lại.", "Couldn't download the update. Check your connection.\nThe app will try again shortly."), true);
         if (error == Release.Trouble.Network) _again.Start();
+    }
+
+    async Task GoStore()
+    {
+        _go.Text = Tr("Đang cập nhật…", "Updating…");
+        _go.Enabled = _web.Visible = false;
+        Say(Tr("Nếu Microsoft Store hỏi thì bấm đồng ý.\nRắn sẽ tự đóng để cài bản mới.", "If Microsoft Store asks, choose to install.\nThe snake will close while it updates."));
+        _keeper.Save(); // tới lúc cài thì Windows đóng ngang
+        var end = await Store.Install(FindForm()!.Handle);
+        if (IsDisposed) return;
+        _busy = false;
+        if (end == Store.Outcome.Done) // mà vẫn còn chạy tới đây
+        {
+            _go.Text = Tr("Đã cài xong", "Installed");
+            _quit.Visible = true;
+            Say(Tr("Thoát ra rồi mở lại để dùng bản mới.", "Exit and open it again to use the new version."));
+            return;
+        }
+        _go.Text = end == Store.Outcome.Failed ? Tr("Thử lại", "Try again") : Tr("Cập nhật ngay", "Update now");
+        _go.Enabled = _web.Visible = true;
+        if (end == Store.Outcome.Failed) Say(Tr("Chưa cập nhật được, bạn xem lại mạng nhé.\nCứ để sau thì Microsoft Store cũng tự cập nhật.", "The update didn't go through. Check your connection.\nIf you leave it, Microsoft Store will update it later."), true);
+        else Begin();
     }
 
     protected override void OnPaint(PaintEventArgs e)
